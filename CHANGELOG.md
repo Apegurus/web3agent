@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-23
+
+### Removed
+
+- Removed the GOAT tools that send, approve, sign or trade: `transfer`, `transfer_from`, `approve`, `revoke_approval`, `sign_message`, `uniswap_check_approval`, `uniswap_swap_tokens`, `swap_on_balancer`, `add_liquidity_to_balancer`, `remove_liquidity_from_balancer`, `0x_swap`, and on Ethereum `approve_BAYC`, `approve_PUNK`, `transfer_BAYC`, `transfer_BAYC_from`, `transfer_PUNK` and `transfer_PUNK_from`. Source checkouts also lose `send_token`, `approve_token_evm`, `revoke_token_approval_evm` and `sign_typed_data_evm`, which npm installs never offered. Use the built-in `evm_*`, Orbs and LI.FI tools, which go through the confirmation queue and the spending limits. GOAT lookups such as balances, ENS, DexScreener, CoinGecko and quotes are unchanged.
+
+### Fixed
+
+- Pinned `@orbs-network/liquidity-hub-sdk` to `~1.0.97`. Upstream 1.1.0 (published 2026-09-08) removed `constructSDK` in a minor release, so the previous `^1.0.74` range made fresh installs of `web3agent` crash at startup with `does not provide an export named 'constructSDK'`. Lockfile-based installs were unaffected. Added a regression test that keeps the range on the 1.0.x line until the Liquidity Hub integration is migrated to the new `createClient` API.
+- The Smithery bundle and its docs launch the version being released. A new test compares every copy of the version with `package.json`.
+
+### Known issues
+
+- The default spending limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Until that is fixed, set `POLICY_ENABLED=false` to use them. That turns off every spending limit. The confirmation queue is a separate setting (`CONFIRM_WRITES`) and stays on.
+- The spending limits don't cover exchange withdrawals, transfers and cancellations (`ccxt_private_write`). Those only go through the confirmation queue.
+
 ## [0.6.2] - 2026-06-30
 
 ### Added

@@ -42,11 +42,11 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 ### DeFi tools
 
-**GOAT plugins** (Uniswap, Balancer, ERC-20, ERC-721, ENS, DexScreener):
+**GOAT lookups** (ERC-20 balances and allowances, ENS, DexScreener, Uniswap quotes, plus CoinGecko and 0x prices with an API key):
 
+- Read-only. To send, approve or sign, use the `evm_*` tools. To trade, use Orbs or LI.FI
 - All accept optional `chainId` parameter (defaults to active chain)
-- Uniswap: chains 1, 137, 43114, 8453, 10, 42161, 42220
-- Balancer: chains 34443, 8453, 137, 100, 42161, 43114, 10
+- Uniswap quotes: chains 1, 137, 43114, 8453, 10, 42161, 42220
 
 **LI.FI cross-chain bridging** (prefix: `lifi_`):
 
@@ -222,3 +222,4 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 - **Blockscout chain coverage**: Blockscout hosted instances support only 8 chains (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era). Other chains (BSC, Linea, Avalanche, Blast, Mantle, Mode) are NOT supported by Blockscout tools.
 - **dSLTP (Stop Loss/Take Profit)**: Not yet available. Feature-gated for future release.
 - **CoinGecko and 0x plugins**: Require API keys (`COINGECKO_API_KEY`, `ZEROX_API_KEY`) to activate.
+- **Spending limits**: The default limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Tell the user. Changing the limits is their decision (see Known limitations in the README).
