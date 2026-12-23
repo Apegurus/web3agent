@@ -59,7 +59,7 @@
         },
         {
           "name": "ZEROX_API_KEY",
-          "description": "Optional 0x API key for 0x swap plugin support.",
+          "description": "Optional 0x API key for 0x price lookups.",
           "format": "string",
           "isRequired": false,
           "isSecret": true

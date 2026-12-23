@@ -12,7 +12,7 @@
 
 **Links:** [Website](https://web3agent.fi) · [GitHub](https://github.com/Apegurus/web3agent) · [npm](https://www.npmjs.com/package/web3agent) · [Smithery](https://smithery.ai/servers/Apegurus/web3agent) · [The Arena](https://arena.web3agent.fi) · [X / @Web3AgentFi](https://x.com/Web3AgentFi)
 
-Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 190+ MCP tools. One install.
+Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 180+ MCP tools. One install.
 
 Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations go through a confirmation queue: nothing executes without your approval unless you explicitly disable confirmations.
 
@@ -149,7 +149,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Capability          | Provider                        | Notes                                                                    |
 | ------------------- | ------------------------------- | ------------------------------------------------------------------------ |
 | On-chain state      | Native EVM tools                | Balances, contract reads/writes, gas, ENS, multicall (27 tools)          |
-| Swaps               | GOAT / Uniswap / Balancer       | Same-chain, ERC-20/721                                                   |
+| Swap quotes         | GOAT / Uniswap                  | Same-chain price quotes, read-only                                       |
 | Aggregated swaps    | Orbs Liquidity Hub              | Optimal pricing via solver network                                       |
 | Cross-chain bridges | LI.FI                           | 20+ chains                                                               |
 | Lending             | GOAT SDK / protocol integrations | Aave, Morpho, and major money-market surfaces where supported           |
@@ -163,7 +163,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Confirmation queue  | Built-in                        | Write operations require explicit approval by default                    |
 | Agent protocols     | aGDP / ACP / ERC-8183 / x402 / ERC-8004 | Agent marketplace, cooperation, payments                         |
 | Price data          | CoinGecko                       | Requires `COINGECKO_API_KEY`                                             |
-| 0x swaps            | 0x                              | Requires `ZEROX_API_KEY`                                                 |
+| 0x prices           | 0x                              | Read-only, requires `ZEROX_API_KEY`                                      |
 
 ---
 

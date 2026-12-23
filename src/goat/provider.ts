@@ -6,6 +6,7 @@ import type { RuntimeConfig } from "../types/config.js";
 import { walletEvents } from "../wallet/events.js";
 import { getActiveAccount, getWalletState } from "../wallet/persistence.js";
 import { type PluginLoadResult, loadPlugins } from "./plugins.js";
+import { GOAT_READ_ONLY_TOOLS } from "./read-only-tools.js";
 import { type GoatToolSnapshot, buildGoatTools, createGoatToolSnapshot } from "./toolset.js";
 
 export class GoatProvider {
@@ -98,7 +99,9 @@ export class GoatProvider {
       pluginResult: this.pluginResult,
     });
 
-    this.snapshots.set(chainId, createGoatToolSnapshot(chainId, tools));
+    const lookupTools = tools.filter((tool) => GOAT_READ_ONLY_TOOLS.has(tool.name));
+
+    this.snapshots.set(chainId, createGoatToolSnapshot(chainId, lookupTools));
   }
 
   async getOrBuildSnapshot(chainId: number): Promise<GoatToolSnapshot | undefined> {

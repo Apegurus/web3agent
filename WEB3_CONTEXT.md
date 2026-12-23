@@ -42,11 +42,11 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 ### DeFi tools
 
-**GOAT plugins** (Uniswap, Balancer, ERC-20, ERC-721, ENS, DexScreener):
+**GOAT lookups** (ERC-20 balances and allowances, ENS, DexScreener, Uniswap quotes, plus CoinGecko and 0x prices with an API key):
 
+- Read-only. To send, approve or sign, use the `evm_*` tools. To trade, use Orbs or LI.FI
 - All accept optional `chainId` parameter (defaults to active chain)
-- Uniswap: chains 1, 137, 43114, 8453, 10, 42161, 42220
-- Balancer: chains 34443, 8453, 137, 100, 42161, 43114, 10
+- Uniswap quotes: chains 1, 137, 43114, 8453, 10, 42161, 42220
 
 **LI.FI cross-chain bridging** (prefix: `lifi_`):
 
