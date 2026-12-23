@@ -90,9 +90,13 @@ describe("GOAT tools run with the active wallet", () => {
   });
 
   it("exposes exactly the reviewed lookup tools", () => {
-    const names = snapshots.flatMap((snapshot) => snapshot.listOfTools.map((tool) => tool.name));
+    const [base, ethereum] = snapshots.map((snapshot) =>
+      sorted(snapshot.listOfTools.map((tool) => tool.name))
+    );
+    const lookups = sorted(GOAT_READ_ONLY_TOOLS);
 
-    expect(sorted(names)).toEqual(sorted(GOAT_READ_ONLY_TOOLS));
+    expect(ethereum).toEqual(lookups);
+    expect(base).toEqual(lookups.filter((name) => !/_(BAYC|PUNK)_/.test(name)));
   });
 
   it("leaves no GOAT tool unreviewed", () => {
