@@ -21,6 +21,11 @@ export const GOAT_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "convert_to_base_units",
   "convert_from_base_unit",
   "convert_from_base_units",
+  // ERC-721, Ethereum only
+  "get_BAYC_balance",
+  "get_BAYC_total_supply",
+  "get_PUNK_balance",
+  "get_PUNK_total_supply",
   // ENS
   "get_address_from_ens",
   // DexScreener

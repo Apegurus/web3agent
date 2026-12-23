@@ -222,3 +222,4 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 - **Blockscout chain coverage**: Blockscout hosted instances support only 8 chains (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era). Other chains (BSC, Linea, Avalanche, Blast, Mantle, Mode) are NOT supported by Blockscout tools.
 - **dSLTP (Stop Loss/Take Profit)**: Not yet available. Feature-gated for future release.
 - **CoinGecko and 0x plugins**: Require API keys (`COINGECKO_API_KEY`, `ZEROX_API_KEY`) to activate.
+- **Spending limits**: By default, you can only place Orbs swaps, Orbs orders and CCXT orders. Every other tool that moves money or signs is refused with `POLICY_DENIED`, because the limits can't work out a dollar value. Tell the user. Changing the limits is their decision (see Known limitations in the README).

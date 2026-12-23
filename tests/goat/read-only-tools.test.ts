@@ -31,6 +31,8 @@ const WRITE_TOOLS = [
   "0x_swap",
   "add_liquidity_to_balancer",
   "approve",
+  "approve_BAYC",
+  "approve_PUNK",
   "approve_token_evm",
   "remove_liquidity_from_balancer",
   "revoke_approval",
@@ -40,6 +42,10 @@ const WRITE_TOOLS = [
   "sign_typed_data_evm",
   "swap_on_balancer",
   "transfer",
+  "transfer_BAYC",
+  "transfer_BAYC_from",
+  "transfer_PUNK",
+  "transfer_PUNK_from",
   "transfer_from",
   "uniswap_check_approval",
   "uniswap_swap_tokens",
@@ -50,7 +56,7 @@ const sorted = (names: Iterable<string>): string[] => [...new Set(names)].sort()
 describe("GOAT tools run with the active wallet", () => {
   const provider = new GoatProvider();
   let offered: ToolBase[];
-  let snapshot: GoatToolSnapshot | undefined;
+  let snapshots: GoatToolSnapshot[];
 
   beforeAll(async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network disabled in tests")));
@@ -71,8 +77,11 @@ describe("GOAT tools run with the active wallet", () => {
       coingeckoApiKey: "test-key",
       orbsPartner: undefined,
     });
-    offered = await vi.mocked(buildGoatTools).mock.results[0]?.value;
-    snapshot = provider.getReferenceSnapshot();
+    // Ethereum also gets the NFT tools. Every other chain offers the same tools as Base.
+    const built = await Promise.all([8453, 1].map((id) => provider.getOrBuildSnapshot(id)));
+    snapshots = built.filter((snapshot) => snapshot !== undefined);
+    const builds = vi.mocked(buildGoatTools).mock.results.map((result) => result.value);
+    offered = (await Promise.all(builds)).flat();
   }, 60_000);
 
   afterAll(() => {
@@ -81,16 +90,22 @@ describe("GOAT tools run with the active wallet", () => {
   });
 
   it("exposes exactly the reviewed lookup tools", () => {
-    expect(sorted(provider.getAllToolNames())).toEqual(sorted(GOAT_READ_ONLY_TOOLS));
+    const names = snapshots.flatMap((snapshot) => snapshot.listOfTools.map((tool) => tool.name));
+
+    expect(sorted(names)).toEqual(sorted(GOAT_READ_ONLY_TOOLS));
   });
 
   it("leaves no GOAT tool unreviewed", () => {
     const names = offered.map((tool) => tool.name);
 
-    expect(sorted(names.filter((name) => !GOAT_READ_ONLY_TOOLS.has(name)))).toEqual(WRITE_TOOLS);
+    expect(sorted(names.filter((name) => !GOAT_READ_ONLY_TOOLS.has(name)))).toEqual(
+      sorted(WRITE_TOOLS)
+    );
   });
 
   it.each(WRITE_TOOLS)("cannot run %s", async (name) => {
-    await expect(snapshot?.toolHandler(name, {})).rejects.toThrow(`Tool ${name} not found`);
+    for (const snapshot of snapshots) {
+      await expect(snapshot.toolHandler(name, {})).rejects.toThrow(`Tool ${name} not found`);
+    }
   });
 });

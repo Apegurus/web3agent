@@ -433,6 +433,7 @@ For authenticated exchange access via CCXT tools, set `CCXT_CONFIG_PATH` to a JS
 - Blockscout explorer tools work on 8 chains only (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era)
 - Yield tooling is read-only research; protocol-specific execution beyond first-class tools uses ABI-backed EVM calls
 - 0x and CoinGecko plugins require their respective API keys
+- The default spending limits only let you place Orbs swaps, Orbs orders and CCXT orders. They refuse every other tool that moves money or signs, including sends, approvals, bridges and order cancellations, because they can't work out a dollar value. Set `POLICY_ENABLED=false` to use those tools. That turns off every spending limit; the confirmation queue stays on
 - MCP hosts cannot open a browser wallet prompt directly — MCP can prepare, simulate, and submit signed payloads, but signing requires your app to handle the wallet interaction
 
 ---
