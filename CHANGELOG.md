@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known issues
 
-- With the default spending limits, you can only place Orbs swaps, Orbs orders and CCXT orders. Every other tool that moves money or signs is refused with `POLICY_DENIED`, because the limits can't work out a dollar value. That includes `evm_*` sends, approvals and signatures, LI.FI bridges and order cancellations. Until that is fixed, set `POLICY_ENABLED=false` to use them. It turns off every spending limit. The confirmation queue is a separate setting (`CONFIRM_WRITES`) and stays on.
+- The default spending limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Until that is fixed, set `POLICY_ENABLED=false` to use them. That turns off every spending limit. The confirmation queue is a separate setting (`CONFIRM_WRITES`) and stays on.
+- The spending limits don't cover exchange withdrawals, transfers and cancellations (`ccxt_private_write`). Those only go through the confirmation queue.
 
 ## [0.6.2] - 2026-06-30
 
