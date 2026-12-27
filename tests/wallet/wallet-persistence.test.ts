@@ -44,7 +44,6 @@ describe("wallet persistence backend delegation", () => {
     >(async () => TEST_STATE);
     const deactivate = vi.fn<() => Promise<void>>(async () => undefined);
     const deletePersistedWallet = vi.fn<() => Promise<void>>(async () => undefined);
-    const getKeyForSubprocess = vi.fn<() => Promise<string | null>>(async () => "0xfeed");
 
     vi.doMock("../../src/wallet/backend-selector.js", () => {
       let selected = false;
@@ -56,7 +55,6 @@ describe("wallet persistence backend delegation", () => {
         activate,
         deactivate,
         deletePersistedWallet,
-        getKeyForSubprocess,
       };
 
       return {
@@ -100,8 +98,6 @@ describe("wallet persistence backend delegation", () => {
     expect(persistence.getActiveAccount()).toBe(TEST_ACCOUNT);
     await expect(persistence.activateWallet(activateParams)).resolves.toEqual(TEST_STATE);
     expect(activate).toHaveBeenCalledWith(activateParams);
-    await expect(persistence.getPersistedKeyForSubprocess()).resolves.toBe("0xfeed");
-    expect(getKeyForSubprocess).toHaveBeenCalledTimes(1);
     await persistence.deactivateWallet();
     expect(deactivate).toHaveBeenCalledTimes(1);
     await persistence.deletePersistedWallet();
@@ -133,7 +129,6 @@ describe("wallet persistence backend delegation", () => {
       deactivateWalletInternal: vi.fn(),
       deletePersistedWalletInternal: vi.fn(),
       getActiveAccountInternal: vi.fn(),
-      getPersistedKeyForSubprocessInternal: vi.fn(),
       getWalletStateInternal: vi.fn(() => TEST_STATE),
       hasPersistedWalletKeyInternal: vi.fn(() => false),
     }));

@@ -217,7 +217,6 @@ describe("backend-selector", () => {
           getAccount = vi.fn();
           activate = vi.fn();
           deactivate = vi.fn();
-          getKeyForSubprocess = vi.fn();
         },
       }));
 

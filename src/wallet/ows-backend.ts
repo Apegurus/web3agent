@@ -19,7 +19,7 @@ import type { WalletBackend } from "./backend.js";
 import { walletEvents } from "./events.js";
 import { migrateLegacyWalletToOws } from "./migration.js";
 import { OWS_ACTIVE_WALLET_NAME, OWS_METADATA_FILE_NAME } from "./ows-constants.js";
-import { isRecord, normalizePrivateKey, requirePrivateKey } from "./wallet-utils.js";
+import { isRecord, requirePrivateKey } from "./wallet-utils.js";
 
 export { OWS_ACTIVE_WALLET_NAME } from "./ows-constants.js";
 
@@ -92,41 +92,6 @@ function parseWalletExport(secret: string): ParsedWalletExport {
   return { type: "unknown" };
 }
 
-function extractSecp256k1Key(value: unknown): string | null {
-  if (typeof value === "string") {
-    return null;
-  }
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const match = extractSecp256k1Key(item);
-      if (match !== null) return match;
-    }
-    return null;
-  }
-
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const secp256k1 = value.secp256k1;
-  if (typeof secp256k1 === "string") {
-    return secp256k1;
-  }
-
-  for (const nestedValue of Object.values(value)) {
-    const match = extractSecp256k1Key(nestedValue);
-    if (match !== null) return match;
-  }
-
-  return null;
-}
-
-function warnAndReturnRawKey(privateKey: string): string {
-  process.stderr.write("[wallet] WARNING: Raw key exported for subprocess (GOAT compatibility)\n");
-  return privateKey;
-}
-
 export class OwsWalletBackend implements WalletBackend {
   private readonly passphrase: string;
   private readonly vaultPath: string;
@@ -137,10 +102,7 @@ export class OwsWalletBackend implements WalletBackend {
     addressIndex: 0,
   };
   private currentAccount: Account | null = null;
-  private currentWalletName: string | null = null;
   private metadataWriteChain: Promise<void> = Promise.resolve();
-  private currentPrivateKey: Hex | null = null;
-  private currentMnemonic: string | null = null;
 
   constructor(options: OwsWalletBackendOptions = {}) {
     this.passphrase = resolvePassphrase(options.passphrase);
@@ -302,8 +264,6 @@ export class OwsWalletBackend implements WalletBackend {
   }
 
   async deactivate(): Promise<void> {
-    this.currentPrivateKey = null;
-    this.currentMnemonic = null;
     this.loadReadOnlyAccount({
       chainId: this.currentState.chainId,
       accountIndex: 0,
@@ -318,57 +278,6 @@ export class OwsWalletBackend implements WalletBackend {
 
     await this.writeMetadata({});
     await this.deactivate();
-  }
-
-  async getKeyForSubprocess(): Promise<string | null> {
-    if (this.currentPrivateKey !== null) {
-      return warnAndReturnRawKey(this.currentPrivateKey);
-    }
-    if (this.currentMnemonic !== null) {
-      const account = mnemonicToAccount(this.currentMnemonic, {
-        accountIndex: this.currentState.accountIndex,
-        addressIndex: this.currentState.addressIndex,
-      });
-      const hdKey = account.getHdKey();
-      if (hdKey.privateKey === null) {
-        return null;
-      }
-      const normalizedKey = normalizePrivateKey(Buffer.from(hdKey.privateKey).toString("hex"));
-      return normalizedKey === null ? null : warnAndReturnRawKey(normalizedKey);
-    }
-
-    if (
-      this.currentState.mode === "read-only" ||
-      this.currentWalletName !== OWS_ACTIVE_WALLET_NAME
-    ) {
-      return null;
-    }
-
-    const parsedExport = parseWalletExport(
-      exportWallet(OWS_ACTIVE_WALLET_NAME, this.passphrase, this.vaultPath)
-    );
-
-    if (parsedExport.type === "mnemonic") {
-      const account = mnemonicToAccount(parsedExport.value, {
-        accountIndex: this.currentState.accountIndex,
-        addressIndex: this.currentState.addressIndex,
-      });
-      const hdKey = account.getHdKey();
-      if (hdKey.privateKey === null) {
-        return null;
-      }
-      const normalizedKey = normalizePrivateKey(Buffer.from(hdKey.privateKey).toString("hex"));
-      return normalizedKey === null ? null : warnAndReturnRawKey(normalizedKey);
-    }
-
-    if (parsedExport.type !== "json") {
-      return null;
-    }
-
-    const privateKey = extractSecp256k1Key(parsedExport.value);
-    if (privateKey === null) return null;
-    const normalizedKey = normalizePrivateKey(privateKey);
-    return normalizedKey === null ? null : warnAndReturnRawKey(normalizedKey);
   }
 
   private async replaceWallet(
@@ -410,9 +319,6 @@ export class OwsWalletBackend implements WalletBackend {
   private loadInMemoryKey(privateKey: Hex, chainId: number): void {
     const account = privateKeyToAccount(privateKey);
     this.currentAccount = account;
-    this.currentWalletName = null;
-    this.currentPrivateKey = privateKey;
-    this.currentMnemonic = null;
     this.currentState = {
       mode: "private-key",
       address: account.address,
@@ -431,9 +337,6 @@ export class OwsWalletBackend implements WalletBackend {
   ): void {
     const account = mnemonicToAccount(mnemonic, { accountIndex, addressIndex });
     this.currentAccount = account;
-    this.currentWalletName = null;
-    this.currentPrivateKey = null;
-    this.currentMnemonic = mnemonic;
     this.currentState = {
       mode: "mnemonic",
       address: account.address,
@@ -451,9 +354,6 @@ export class OwsWalletBackend implements WalletBackend {
   }): void {
     const account = privateKeyToAccount(generatePrivateKey());
     this.currentAccount = account;
-    this.currentWalletName = null;
-    this.currentPrivateKey = null;
-    this.currentMnemonic = null;
     this.currentState = {
       mode: "read-only",
       address: account.address,
@@ -479,9 +379,6 @@ export class OwsWalletBackend implements WalletBackend {
       config.addressIndex
     );
     this.currentAccount = account;
-    this.currentWalletName = config.walletName;
-    this.currentPrivateKey = null;
-    this.currentMnemonic = null;
     this.currentState = {
       mode: config.mode,
       address: account.address,

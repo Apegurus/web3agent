@@ -141,7 +141,10 @@ describe("OwsWalletBackend", () => {
       true
     );
     expect(backend.getState().address).toBe(oldAddress);
-    await expect(backend.getKeyForSubprocess()).resolves.toBe(TEST_PRIVATE_KEY);
+
+    const reopened = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
+    await reopened.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
+    expect(reopened.getState().address).toBe(oldAddress);
   });
 
   it("activate with mnemonic respects account and address indices", async () => {
@@ -393,20 +396,6 @@ describe("OwsWalletBackend", () => {
       expect(after).toBe(before);
     });
 
-    it("getKeyForSubprocess returns the startup private key", async () => {
-      const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-      const tmpVault = createVaultPath();
-      vaultPaths.push(tmpVault);
-      const backend = new OwsWalletBackend({ passphrase: "p", vaultPath: tmpVault });
-      await backend.initialize({
-        chainId: 8453,
-        accountIndex: 0,
-        addressIndex: 0,
-        privateKey: TEST_PRIVATE_KEY,
-      });
-      expect(await backend.getKeyForSubprocess()).toBe(TEST_PRIVATE_KEY);
-    });
-
     it("getState returns mode=private-key with the correct address", async () => {
       const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
       const tmpVault = createVaultPath();
@@ -458,7 +447,7 @@ describe("OwsWalletBackend", () => {
       expect(importWalletMnemonicMock).not.toHaveBeenCalled();
     });
 
-    it("getKeyForSubprocess returns the derived key for indices", async () => {
+    it("derives the address for the given indices", async () => {
       const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
       const tmpVault = createVaultPath();
       vaultPaths.push(tmpVault);
@@ -469,120 +458,12 @@ describe("OwsWalletBackend", () => {
         addressIndex: 2,
         mnemonic: TEST_MNEMONIC,
       });
-      const expected = mnemonicToAccount(TEST_MNEMONIC, {
-        accountIndex: 1,
-        addressIndex: 2,
-      }).getHdKey().privateKey;
-      if (expected === null) {
-        throw new Error("Expected derived private key");
-      }
-      expect(await backend.getKeyForSubprocess()).toBe(
-        `0x${Buffer.from(expected).toString("hex")}`
-      );
+      const expected = mnemonicToAccount(TEST_MNEMONIC, { accountIndex: 1, addressIndex: 2 });
+      expect(backend.getState()).toMatchObject({ mode: "mnemonic", address: expected.address });
     });
   });
 
-  it("getKeyForSubprocess returns null in read-only mode without logging a raw-key warning", async () => {
-    const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-    const vaultPath = createVaultPath();
-    vaultPaths.push(vaultPath);
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    try {
-      const backend = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
-      await backend.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
-
-      await expect(backend.getKeyForSubprocess()).resolves.toBeNull();
-      expect(stderrSpy.mock.calls.flat().join("\n")).not.toContain(
-        "WARNING: Raw key exported for subprocess"
-      );
-    } finally {
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("getKeyForSubprocess warns without logging the key and returns normalized private key", async () => {
-    const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-    const vaultPath = createVaultPath();
-    vaultPaths.push(vaultPath);
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    try {
-      const backend = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
-      await backend.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
-      await backend.activate({ privateKey: TEST_PRIVATE_KEY });
-
-      const exportedKey = await backend.getKeyForSubprocess();
-      const loggedOutput = stderrSpy.mock.calls.flat().join("");
-
-      expect(exportedKey).toBe(TEST_PRIVATE_KEY);
-      expect(loggedOutput).toContain("[wallet] WARNING: Raw key exported for subprocess");
-      expect(loggedOutput).not.toContain(TEST_PRIVATE_KEY);
-    } finally {
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("getKeyForSubprocess does not warn when private-key export has no secp256k1 key", async () => {
-    const exportWalletMock = vi.fn(() => JSON.stringify({ ed25519: "not-an-evm-key" }));
-    vi.doMock("@open-wallet-standard/core", async () => {
-      const actual = await vi.importActual<typeof import("@open-wallet-standard/core")>(
-        "@open-wallet-standard/core"
-      );
-      return {
-        ...actual,
-        exportWallet: exportWalletMock,
-      };
-    });
-
-    const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-    const vaultPath = createVaultPath();
-    vaultPaths.push(vaultPath);
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    try {
-      const backend = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
-      await backend.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
-      await backend.activate({ privateKey: TEST_PRIVATE_KEY });
-
-      await expect(backend.getKeyForSubprocess()).resolves.toBeNull();
-      expect(stderrSpy.mock.calls.flat().join("\n")).not.toContain(
-        "WARNING: Raw key exported for subprocess"
-      );
-    } finally {
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("getKeyForSubprocess derives the expected indexed key for mnemonic wallets", async () => {
-    const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-    const vaultPath = createVaultPath();
-    vaultPaths.push(vaultPath);
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    try {
-      const backend = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
-      await backend.initialize({ chainId: 1, accountIndex: 0, addressIndex: 0 });
-      await backend.activate({ mnemonic: TEST_MNEMONIC, accountIndex: 1, addressIndex: 2 });
-
-      const exportedKey = await backend.getKeyForSubprocess();
-      const expectedAccount = mnemonicToAccount(TEST_MNEMONIC, {
-        accountIndex: 1,
-        addressIndex: 2,
-      });
-      const hdKey = expectedAccount.getHdKey();
-
-      expect(hdKey.privateKey).not.toBeNull();
-      expect(exportedKey).toBe(`0x${Buffer.from(hdKey.privateKey as Uint8Array).toString("hex")}`);
-      expect(stderrSpy.mock.calls.flat().join("\n")).toContain(
-        "WARNING: Raw key exported for subprocess"
-      );
-    } finally {
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("parses pretty-printed private-key JSON exports without treating them as mnemonic", async () => {
+  it("treats a pretty-printed private-key export as a private-key wallet when metadata is missing", async () => {
     const exportWalletMock = vi.fn(() => `\n{\n  "secp256k1": "${TEST_PRIVATE_KEY}"\n}\n`);
     vi.doMock("@open-wallet-standard/core", async () => {
       const actual = await vi.importActual<typeof import("@open-wallet-standard/core")>(
@@ -602,29 +483,12 @@ describe("OwsWalletBackend", () => {
     await backend.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
     await backend.activate({ privateKey: TEST_PRIVATE_KEY });
 
-    await expect(backend.getKeyForSubprocess()).resolves.toBe(TEST_PRIVATE_KEY);
+    rmSync(join(vaultPath, OWS_METADATA_FILE_NAME));
+
+    const reopened = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
+    await reopened.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
+
+    expect(reopened.getState().mode).toBe("private-key");
     expect(exportWalletMock).toHaveBeenCalled();
-  });
-
-  it("does not return malformed private-key JSON export material", async () => {
-    vi.doMock("@open-wallet-standard/core", async () => {
-      const actual = await vi.importActual<typeof import("@open-wallet-standard/core")>(
-        "@open-wallet-standard/core"
-      );
-      return {
-        ...actual,
-        exportWallet: vi.fn(() => '{"secp256k1":"0x1234"}'),
-      };
-    });
-
-    const { OwsWalletBackend } = await import("../../src/wallet/ows-backend.js");
-    const vaultPath = createVaultPath();
-    vaultPaths.push(vaultPath);
-
-    const backend = new OwsWalletBackend({ passphrase: TEST_PASSPHRASE, vaultPath });
-    await backend.initialize({ chainId: 8453, accountIndex: 0, addressIndex: 0 });
-    await backend.activate({ privateKey: TEST_PRIVATE_KEY });
-
-    await expect(backend.getKeyForSubprocess()).resolves.toBeNull();
   });
 });
