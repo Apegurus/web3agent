@@ -1,7 +1,11 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getBalance: vi.fn(), getPublicClientCached: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getBalance: vi.fn(),
+  getPublicClientCached: vi.fn(),
+  getWalletState: vi.fn(),
+}));
 
 vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({}) }));
 vi.mock("../../src/policy/config.js", async () => {
@@ -12,6 +16,7 @@ vi.mock("../../src/evm/services.js", () => ({
   getPublicClientCached: mocks.getPublicClientCached,
 }));
 vi.mock("../../src/tokens/pricing.js", () => ({ getTokenPriceUsd: async () => 3000 }));
+vi.mock("../../src/wallet/persistence.js", () => ({ getWalletState: mocks.getWalletState }));
 
 import { type LimitedWrite, checkLimits, runWithinLimits } from "../../src/policy/gate.js";
 import {
@@ -26,7 +31,7 @@ const done: CallToolResult = { content: [{ type: "text", text: "{}" }], isError:
 function spending(usd: number | null, write: Partial<LimitedWrite> = {}): LimitedWrite {
   return {
     toolName: "evm_transfer_erc20",
-    quote: { usd, text: "" },
+    quote: { usd, knownUsd: usd ?? 0, text: "" },
     walletAddress: WALLET,
     approval: false,
     ...write,
@@ -34,7 +39,9 @@ function spending(usd: number | null, write: Partial<LimitedWrite> = {}): Limite
 }
 
 function spendingCoins(usd: number) {
-  return spending(usd, { quote: { usd, native: { chainId: 8453, usd }, text: "" } });
+  return spending(usd, {
+    quote: { usd, knownUsd: usd, native: { chainId: 8453, usd }, text: "" },
+  });
 }
 
 beforeEach(() => {
@@ -42,6 +49,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getPublicClientCached.mockReturnValue({ getBalance: mocks.getBalance });
   mocks.getBalance.mockResolvedValue(10n ** 18n);
+  mocks.getWalletState.mockReturnValue({ address: WALLET });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("runWithinLimits", () => {
@@ -90,6 +102,24 @@ describe("runWithinLimits", () => {
     expect(getSpendWindow().hourlyUsd).toBe(450);
   });
 
+  it("counts the known part of an approved write of unknown value", async () => {
+    const quote = { usd: null, knownUsd: 30, text: "" };
+    await runWithinLimits(spending(null, { approval: true, quote }), async () => done);
+    expect(getSpendWindow()).toMatchObject({ dailyUsd: 30, dailyCount: 1 });
+  });
+
+  it("doesn't run with another wallet than the one it checked", async () => {
+    const run = vi.fn();
+    mocks.getBalance.mockImplementationOnce(async () => {
+      mocks.getWalletState.mockReturnValue({ address: `0x${"b".repeat(40)}` });
+      return 10n ** 18n;
+    });
+    const result = await runWithinLimits(spendingCoins(40), run);
+    expect(result.structuredContent).toMatchObject({ error: { code: "WALLET_MISMATCH" } });
+    expect(run).not.toHaveBeenCalled();
+    expect(getSpendWindow().dailyUsd).toBe(0);
+  });
+
   it("runs an approved write of unknown value, and can't count it", async () => {
     expect(await runWithinLimits(spending(null, { approval: true }), async () => done)).toBe(done);
     expect(getSpendWindow().dailyCount).toBe(0);
@@ -99,6 +129,54 @@ describe("runWithinLimits", () => {
     const run = vi.fn();
     expect((await runWithinLimits(spending(null), run)).isError).toBe(true);
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("the reserve, when writes follow each other closely", () => {
+  // 0.02 ETH is $60, and $10 of it are the reserve
+  const send = (usd: number, run = async () => done) => runWithinLimits(spendingCoins(usd), run);
+  const isRefused = (result: CallToolResult) => JSON.stringify(result).includes("MIN_RESERVE");
+
+  beforeEach(() => {
+    mocks.getBalance.mockResolvedValue(2n * 10n ** 16n);
+  });
+
+  it("holds for writes at the same time", async () => {
+    const results = await Promise.all([send(27), send(27)]);
+    expect(results.map(isRefused)).toEqual([false, true]);
+  });
+
+  it("holds while the chain doesn't show the first write yet", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    expect(isRefused(await send(27))).toBe(false);
+    expect(isRefused((await checkLimits(spendingCoins(27))) ?? done)).toBe(true);
+    expect(isRefused(await send(27))).toBe(true);
+    // Other wallets have their own coins
+    mocks.getWalletState.mockReturnValue({ address: "0xother" });
+    const other = { ...spendingCoins(27), walletAddress: "0xother" };
+    expect(isRefused(await runWithinLimits(other, async () => done))).toBe(false);
+
+    // Later the balance on the chain counts again
+    mocks.getWalletState.mockReturnValue({ address: WALLET });
+    vi.advanceTimersByTime(2 * 60_000 + 1);
+    expect(isRefused(await send(27))).toBe(false);
+  });
+
+  it("doesn't count the same coins twice once the chain shows them", async () => {
+    await send(20);
+    mocks.getBalance.mockResolvedValue((4n * 10n ** 16n) / 3n); // $40
+    expect(isRefused(await send(25))).toBe(false);
+  });
+
+  it("notices coins that left the wallet some other way", async () => {
+    await send(20);
+    mocks.getBalance.mockResolvedValue(10n ** 16n); // $30
+    expect(isRefused(await send(25))).toBe(true);
+  });
+
+  it("gets the coins of a failed write back", async () => {
+    await send(27, async () => ({ ...done, isError: true }));
+    expect(isRefused(await send(27))).toBe(false);
   });
 });
 

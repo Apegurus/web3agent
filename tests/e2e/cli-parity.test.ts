@@ -108,7 +108,7 @@ vi.mock("../../src/tokens/pricing.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../src/evm/services.js", () => ({
-  getPublicClientCached: () => ({ getBalance: async () => 2n * 10n ** 18n }),
+  getPublicClientCached: () => ({ getBalance: async () => 10n * 10n ** 18n }),
 }));
 
 vi.mock("../../src/cli/runtime.js", () => ({

@@ -15,6 +15,7 @@ export interface SerializedPendingOperation {
   ttlMs: number;
   walletAddress?: string;
   spend: PendingOperation["spend"];
+  quote: PendingOperation["quote"];
   executionState?: "claimed";
   /** The web3agent version that queued it. Files from before 0.7.0 don't have it. */
   version?: string;
@@ -44,6 +45,7 @@ export async function writePendingOperations(
     ttlMs: operation.ttlMs,
     walletAddress: operation.walletAddress,
     spend: operation.spend,
+    quote: operation.quote,
     version: VERSION,
     ...(claimedIds.has(operation.id) ? { executionState: "claimed" as const } : {}),
   }));

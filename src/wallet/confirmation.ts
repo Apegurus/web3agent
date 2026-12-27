@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OperationExecutor, PendingOperation } from "../types/wallet.js";
+import type { OperationExecutor, PendingOperation, SpendReader } from "../types/wallet.js";
 import { type AuditAction, appendAuditLog } from "./audit.js";
 import { writePendingOperations } from "./confirmation-persistence.js";
 import { restorePendingOperations } from "./confirmation-restore.js";
@@ -7,13 +7,24 @@ import { restorePendingOperations } from "./confirmation-restore.js";
 const DEFAULT_TTL_MS = 30 * 60 * 1000;
 
 const executorRegistry = new Map<string, OperationExecutor>();
+const spendReaders = new Map<string, SpendReader>();
 
-export function registerExecutor(type: string, fn: OperationExecutor): void {
+/** `readSpend` is for writes whose amount follows a market. It is asked again on confirmation. */
+export function registerExecutor(
+  type: string,
+  fn: OperationExecutor,
+  readSpend?: SpendReader
+): void {
   executorRegistry.set(type, fn);
+  if (readSpend) spendReaders.set(type, readSpend);
 }
 
 export function getExecutor(type: string): OperationExecutor | undefined {
   return executorRegistry.get(type);
+}
+
+export function getSpendReader(type: string): SpendReader | undefined {
+  return spendReaders.get(type);
 }
 
 /**
@@ -95,7 +106,8 @@ export class ConfirmationQueueManager {
     params: Record<string, unknown>,
     executor: OperationExecutor,
     walletAddress?: string,
-    spend: PendingOperation["spend"] = { kind: "unknown" }
+    spend: PendingOperation["spend"] = { kind: "unknown" },
+    quote: PendingOperation["quote"] = { usd: null, knownUsd: 0, text: "" }
   ): { queued: boolean; id: string | null; summary: string } {
     if (!this.enabled) {
       return {
@@ -116,6 +128,7 @@ export class ConfirmationQueueManager {
       ttlMs: this.ttlMs,
       walletAddress,
       spend,
+      quote,
     };
 
     this.queue.set(id, operation);

@@ -92,7 +92,7 @@ describe("lifi_execute_bridge — confirmation gating", () => {
       fromChainId: 1,
       toChainId: 8453,
       fromToken: "0x0000000000000000000000000000000000000000",
-      toToken: "0x0000000000000000000000000000000000000000",
+      toToken: "0x2222222222222222222222222222222222222222",
       fromAmount: "1000000000000000000",
     });
     expect(result.isError).toBe(false);
@@ -100,6 +100,7 @@ describe("lifi_execute_bridge — confirmation gating", () => {
     expect(parsed.status).toBe("pending_confirmation");
     expect(parsed.id).toBeTruthy();
     expect(parsed.summary).toContain("1 ETH on Ethereum, about $50.00");
+    expect(parsed.summary).toContain("→ 0x2222222222222222222222222222222222222222 on Base");
     expect(parsed.summary).toContain("confirm with ID");
   });
 

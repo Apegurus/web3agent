@@ -3,12 +3,13 @@ import { zeroAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  config: { chainId: 8453, policyEnabled: true },
   getTokenPriceUsd: vi.fn(),
   getWalletState: vi.fn(),
   appendAuditLog: vi.fn(),
 }));
 
-vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({ chainId: 8453 }) }));
+vi.mock("../../src/config/env.js", () => ({ getConfig: () => mocks.config }));
 vi.mock("../../src/tokens/pricing.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/tokens/pricing.js")>()),
   getTokenPriceUsd: mocks.getTokenPriceUsd,
@@ -25,7 +26,7 @@ import { NO_SPEND, type Spend, UNKNOWN_SPEND, tokenSpend } from "../../src/polic
 import { transactionConfirm } from "../../src/tools/wallet/transaction-confirm.js";
 import { formatToolResponse } from "../../src/utils/errors.js";
 import { executeWrite } from "../../src/utils/write.js";
-import { confirmationQueue } from "../../src/wallet/confirmation.js";
+import { confirmationQueue, registerExecutor } from "../../src/wallet/confirmation.js";
 
 const WALLET = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER_WALLET = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -43,9 +44,13 @@ function useWallet(address?: string) {
   });
 }
 
-async function queue(spend: Spend, usesWallet = true): Promise<string> {
+async function queue(
+  spend: Spend,
+  usesWallet = true,
+  toolName = "evm_transfer_native"
+): Promise<string> {
   const result = await executeWrite({
-    toolName: "evm_transfer_native",
+    toolName,
     description: "Send coins",
     params: { amount: "0.02" },
     executor,
@@ -70,6 +75,7 @@ describe("transaction_confirm", () => {
     resetSpendRecords();
     confirmationQueue.flushAll();
     confirmationQueue.enabled = true;
+    mocks.config.policyEnabled = true;
     executor.mockResolvedValue(done);
     mocks.appendAuditLog.mockResolvedValue(undefined);
     mocks.getTokenPriceUsd.mockResolvedValue(3000);
@@ -113,6 +119,59 @@ describe("transaction_confirm", () => {
     // It still waits, so it can be confirmed when it fits
     mocks.getTokenPriceUsd.mockResolvedValue(3000);
     expect(await confirm(id)).toBe("ran");
+  });
+
+  it("keeps a write waiting while the value that was shown can't be looked up", async () => {
+    const coins = { token: zeroAddress, amount: "20000000000000000" };
+    const usdc = { token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000" };
+    const tokens = (...amounts: (typeof coins)[]): Spend => ({
+      kind: "tokens",
+      chainId: 8453,
+      amounts,
+    });
+    const allKnown = await queue(tokens(coins, usdc));
+    // Nobody can price the second one, not even at the start
+    const partlyKnown = await queue(tokens(coins, { token: "not a token", amount: "5" }));
+
+    mocks.getTokenPriceUsd.mockImplementation(async (token) =>
+      token === usdc.token ? null : 3000
+    );
+    expect(await confirm(allKnown)).toBe("VALUE_UNAVAILABLE");
+    mocks.getTokenPriceUsd.mockResolvedValue(null);
+    expect(await confirm(allKnown)).toBe("VALUE_UNAVAILABLE");
+    expect(await confirm(partlyKnown)).toBe("VALUE_UNAVAILABLE");
+    expect(executor).not.toHaveBeenCalled();
+    expect(queuedIds()).toEqual([allKnown, partlyKnown]);
+
+    mocks.getTokenPriceUsd.mockResolvedValue(3000);
+    expect(await confirm(allKnown)).toBe("ran");
+    expect(await confirm(partlyKnown)).toBe("ran");
+    // $60 and $30, then the known $60
+    expect(getSpendWindow().dailyUsd).toBe(150);
+  });
+
+  it("needs no price when the limits are off", async () => {
+    const id = await queue(COINS);
+    mocks.config.policyEnabled = false;
+    mocks.getTokenPriceUsd.mockResolvedValue(null);
+    expect(await confirm(id)).toBe("ran");
+  });
+
+  it("asks an exchange again what an order costs", async () => {
+    const order = (amount: number): Spend => ({ kind: "asset", asset: "USDT", amount });
+    const readSpend = vi.fn(async () => order(300));
+    registerExecutor("exchange_order", executor, readSpend);
+    const id = await queue(order(90), false, "exchange_order");
+    expect(await confirm(id)).toBe("POLICY_DENIED");
+    expect(readSpend.mock.calls).toEqual([[{ amount: "0.02" }]]);
+
+    readSpend.mockResolvedValue(UNKNOWN_SPEND as never);
+    expect(await confirm(id)).toBe("VALUE_UNAVAILABLE");
+    expect(executor).not.toHaveBeenCalled();
+
+    readSpend.mockResolvedValue(order(95));
+    expect(await confirm(id)).toBe("ran");
+    expect(getSpendWindow().dailyUsd).toBe(95);
   });
 
   it("refuses a write when others used up the budget meanwhile", async () => {

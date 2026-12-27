@@ -21,7 +21,7 @@ const APPROVAL_CONTENT_LENGTH = 500;
 
 /** One line that shows what a write contains, for approvals whose dollar value is unknown. */
 export function showInApproval(content: unknown): string {
-  const text = JSON.stringify(content);
+  const text = JSON.stringify(content) ?? "nothing";
   if (text.length <= APPROVAL_CONTENT_LENGTH) return text;
   return `${text.slice(0, APPROVAL_CONTENT_LENGTH)}… (cut, ${text.length} characters in total)`;
 }
@@ -35,6 +35,13 @@ export function showInApproval(content: unknown): string {
  */
 export async function executeWrite(options: ExecuteWriteOptions): Promise<CallToolResult> {
   const { toolName, params, executor, spend, usesWallet = true } = options;
+  if (spend.kind === "tokens" && !spend.amounts.every(({ amount }) => /^\d+$/.test(amount))) {
+    return formatToolError(
+      "INVALID_PARAMS",
+      `${toolName}: a token amount has to be a whole number in the token's smallest unit, for example 1000000 for 1 USDC.`
+    );
+  }
+
   const walletState = getWalletState();
   if (usesWallet && walletState.mode === "read-only") {
     return formatToolError(
@@ -50,14 +57,21 @@ export async function executeWrite(options: ExecuteWriteOptions): Promise<CallTo
 
   const refusal = await checkLimits(write);
   if (refusal) return refusal;
-  const { id, summary } = confirmationQueue.enqueue(
+  const { queued, id, summary } = confirmationQueue.enqueue(
     toolName,
     quote.text ? `${options.description} (${quote.text})` : options.description,
     params,
     executor,
     walletAddress,
-    spend
+    spend,
+    quote
   );
+  if (!queued) {
+    return formatToolError(
+      "APPROVALS_CHANGED",
+      `Approvals were turned off while ${toolName} was being checked. Nothing was queued or sent. Please ask again.`
+    );
+  }
   return formatToolResponse({
     status: "pending_confirmation",
     id,

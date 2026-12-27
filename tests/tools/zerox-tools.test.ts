@@ -220,7 +220,8 @@ describe("Robinhood native 0x tools", () => {
       }),
       executeZeroExSwapNow,
       "0x3333333333333333333333333333333333333333",
-      spend
+      spend,
+      expect.objectContaining({ usd: null })
     );
     expect(mocks.getZeroExQuote).toHaveBeenCalledTimes(1);
     expect(mocks.sendTransaction).not.toHaveBeenCalled();
@@ -405,7 +406,8 @@ describe("Robinhood native 0x tools", () => {
       expect.objectContaining({ preparedRoute: preparedLifiRoute, fallbackReason: "no-route" }),
       expect.any(Function),
       "0x3333333333333333333333333333333333333333",
-      spend
+      spend,
+      expect.objectContaining({ usd: null })
     );
     expect(mocks.executeLifiRoute).not.toHaveBeenCalled();
     expect(mocks.executePreparedLifiRoute).not.toHaveBeenCalled();

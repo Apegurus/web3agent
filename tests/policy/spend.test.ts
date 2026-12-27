@@ -39,13 +39,18 @@ afterEach(() => {
 
 describe("quoteSpend", () => {
   it("knows that nothing leaves, and that a value is unknown", async () => {
-    expect(await quoteSpend(NO_SPEND)).toEqual({ usd: 0, text: "" });
-    expect(await quoteSpend(UNKNOWN_SPEND)).toEqual({ usd: null, text: "value unknown" });
+    expect(await quoteSpend(NO_SPEND)).toEqual({ usd: 0, knownUsd: 0, text: "" });
+    expect(await quoteSpend(UNKNOWN_SPEND)).toEqual({
+      usd: null,
+      knownUsd: 0,
+      text: "value unknown",
+    });
   });
 
   it("prices a token", async () => {
     expect(await quoteSpend(tokenSpend(BASE, USDC, "5000000"))).toEqual({
       usd: 5,
+      knownUsd: 5,
       text: "5 USDC on Base, about $5.00",
     });
   });
@@ -53,6 +58,7 @@ describe("quoteSpend", () => {
   it("prices the chain's own coin and says how much of it is spent", async () => {
     expect(await quoteSpend(tokenSpend(BASE, zeroAddress, "10000000000000000"))).toEqual({
       usd: 30,
+      knownUsd: 30,
       native: { chainId: BASE, usd: 30 },
       text: "0.01 ETH on Base, about $30.00",
     });
@@ -65,14 +71,18 @@ describe("quoteSpend", () => {
     ];
     expect(await quoteSpend({ kind: "tokens", chainId: BASE, amounts })).toEqual({
       usd: 50,
+      knownUsd: 50,
       native: { chainId: BASE, usd: 30 },
       text: "0.01 ETH and 20 USDC on Base, about $50.00",
     });
   });
 
-  it("doesn't know the total when one token has no price", async () => {
+  it.each([
+    ["has no price", async () => null],
+    ["can't be priced right now", async () => Promise.reject(new Error("offline"))],
+  ])("keeps the part it knows when one token %s", async (_case, getOtherPrice) => {
     mocks.getTokenPriceUsd.mockImplementation(async (token: string) =>
-      token === zeroAddress ? 3000 : null
+      token === zeroAddress ? 3000 : getOtherPrice()
     );
     const amounts = [
       { token: zeroAddress, amount: "10000000000000000" },
@@ -80,8 +90,9 @@ describe("quoteSpend", () => {
     ];
     expect(await quoteSpend({ kind: "tokens", chainId: BASE, amounts })).toEqual({
       usd: null,
+      knownUsd: 30,
       native: { chainId: BASE, usd: 30 },
-      text: "0.01 ETH and 20 USDC on Base, value unknown",
+      text: "0.01 ETH and 20 USDC on Base, about $30.00 plus an unknown value",
     });
   });
 
@@ -100,9 +111,19 @@ describe("quoteSpend", () => {
     );
   });
 
-  it("counts an amount of zero as nothing, also without a price", async () => {
+  it("counts an amount of zero as nothing, and still names the token and the chain", async () => {
     mocks.getTokenPriceUsd.mockResolvedValue(null);
-    expect(await quoteSpend(tokenSpend(BASE, USDC, "0"))).toEqual({ usd: 0, text: "" });
+    expect(await quoteSpend(tokenSpend(BASE, USDC, "0"))).toEqual({
+      usd: 0,
+      knownUsd: 0,
+      text: "0 USDC on Base",
+    });
+    mocks.getTokenMetadata.mockRejectedValue(new Error("no contract"));
+    expect(await quoteSpend(tokenSpend(BASE, OTHER_TOKEN, "0"))).toEqual({
+      usd: 0,
+      knownUsd: 0,
+      text: `0 units of ${OTHER_TOKEN} on Base`,
+    });
   });
 
   it("shows amounts below a cent", async () => {
@@ -122,7 +143,8 @@ describe("quoteSpend", () => {
     mocks.getTokenMetadata.mockRejectedValue(new Error("no contract"));
     expect(await quoteSpend(tokenSpend(BASE, OTHER_TOKEN, "1"))).toEqual({
       usd: null,
-      text: "value unknown",
+      knownUsd: 0,
+      text: `1 units of ${OTHER_TOKEN} on Base, value unknown`,
     });
     mocks.getTokenPriceUsd.mockRejectedValue(new Error("offline"));
     expect((await quoteSpend(tokenSpend(BASE, USDC, "1"))).usd).toBeNull();
@@ -140,6 +162,7 @@ describe("quoteSpend", () => {
     mocks.getAssetPriceUsd.mockResolvedValue(60_000);
     expect(await quoteSpend({ kind: "asset", asset: "BTC", amount: 0.001 })).toEqual({
       usd: 60,
+      knownUsd: 60,
       text: "0.001 BTC, about $60.00",
     });
 
@@ -153,7 +176,29 @@ describe("quoteSpend", () => {
     mocks.getAssetPriceUsd.mockResolvedValue(null);
     expect(await quoteSpend({ kind: "asset", asset: "XYZ", amount: 5 })).toEqual({
       usd: null,
+      knownUsd: 0,
       text: "5 XYZ, value unknown",
     });
+  });
+
+  it("says that an amount without an upper limit is only what it takes now", async () => {
+    const order = { kind: "asset", asset: "USDT", amount: 98, uncapped: true } as const;
+    expect(await quoteSpend(order)).toEqual({
+      usd: null,
+      knownUsd: 98,
+      text: "98 USDT at the current price, about $98.00, but it can take more",
+    });
+
+    mocks.getAssetPriceUsd.mockResolvedValue(null);
+    expect(await quoteSpend({ ...order, asset: "PEPE" })).toEqual({
+      usd: null,
+      knownUsd: 0,
+      text: "98 PEPE at the current price, value unknown, but it can take more",
+    });
+  });
+
+  it("knows that an amount too large for a number is too much", async () => {
+    const order = { kind: "asset", asset: "USDT", amount: Number.POSITIVE_INFINITY } as const;
+    expect(await quoteSpend(order)).toMatchObject({ usd: Number.POSITIVE_INFINITY });
   });
 });

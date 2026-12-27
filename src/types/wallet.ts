@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { Spend } from "../policy/spend.js";
+import type { Spend, SpendQuote } from "../policy/spend.js";
 
 export type WalletMode = "private-key" | "mnemonic" | "read-only";
 
@@ -13,6 +13,9 @@ export interface WalletState {
 
 export type OperationExecutor = (params: Record<string, unknown>) => Promise<CallToolResult>;
 
+/** Works out what a write takes at this moment. */
+export type SpendReader = (params: Record<string, unknown>) => Promise<Spend>;
+
 export interface PendingOperation {
   id: string;
   type: string;
@@ -24,6 +27,8 @@ export interface PendingOperation {
   walletAddress?: string;
   /** What the operation takes out of the wallet or the exchange account. */
   spend: Spend;
+  /** Its value when it was queued, as the approval shows it. */
+  quote: SpendQuote;
 }
 
 export interface ConfirmationQueue {

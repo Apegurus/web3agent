@@ -1,10 +1,12 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { getConfig } from "../../config/env.js";
+import { resolvePolicy } from "../../policy/config.js";
 import { runWithinLimits } from "../../policy/gate.js";
-import { quoteSpend } from "../../policy/spend.js";
+import { type SpendQuote, quoteSpend } from "../../policy/spend.js";
 import type { PendingOperation } from "../../types/wallet.js";
 import { formatToolError } from "../../utils/errors.js";
 import { validateInput } from "../../utils/validation.js";
-import { confirmationQueue } from "../../wallet/confirmation.js";
+import { confirmationQueue, getSpendReader } from "../../wallet/confirmation.js";
 import { getExecutionAuditMetadata } from "../../wallet/execution-metadata.js";
 import { getWalletState } from "../../wallet/persistence.js";
 import { transactionConfirmSchema } from "./schemas.js";
@@ -23,6 +25,17 @@ function walletMismatchError({ id, walletAddress }: PendingOperation): CallToolR
     "WALLET_MISMATCH",
     `Operation ${id} was queued for wallet ${walletAddress} but active wallet is ${active ?? "unavailable"}. Deny this operation and re-submit.`
   );
+}
+
+/** What the operation is worth now. Prices may have moved while it waited. */
+async function quoteAgain({ type, params, spend }: PendingOperation): Promise<SpendQuote> {
+  const readSpend = getSpendReader(type);
+  return quoteSpend(readSpend ? await readSpend(params) : spend);
+}
+
+/** Whether the approval showed a value that nobody can look up now. */
+function hasLostValue(shown: SpendQuote, now: SpendQuote): boolean {
+  return (shown.usd !== null && now.usd === null) || (shown.knownUsd > 0 && now.knownUsd === 0);
 }
 
 async function claimAndExecute(operation: PendingOperation): Promise<CallToolResult> {
@@ -80,8 +93,13 @@ export async function transactionConfirm(params: Record<string, unknown>): Promi
     const mismatch = walletMismatchError(operation);
     if (mismatch) return mismatch;
 
-    // Prices and the remaining budget may have changed since the write was queued.
-    const quote = await quoteSpend(operation.spend);
+    const quote = await quoteAgain(operation);
+    if (hasLostValue(operation.quote, quote) && resolvePolicy(getConfig()).enabled) {
+      return formatToolError(
+        "VALUE_UNAVAILABLE",
+        `The current value of operation ${id} can't be looked up, so the spending limits can't be checked. It keeps waiting. Try again in a minute, or deny it and ask again.`
+      );
+    }
     return await runWithinLimits(
       { toolName: operation.type, quote, walletAddress: operation.walletAddress, approval: true },
       () => claimAndExecute(operation)

@@ -226,6 +226,11 @@ describe("tools that write", () => {
     expect(vi.mocked(executeWrite).mock.calls).toMatchObject([[{ toolName: name, spend }]]);
   });
 
+  it("says who gets collected Uniswap fees", async () => {
+    await runtime.invokeTool("uniswap_v4_collect_fees", { ...collectFees, recipient: SOMEONE });
+    expect(vi.mocked(executeWrite).mock.calls[0][0].description).toContain(`paying ${SOMEONE}`);
+  });
+
   it("covers every tool that can spend", () => {
     const risky = runtime.listTools().filter(({ riskLevel }) => riskLevel !== "safe");
     const covered = [...new Set(CASES.map(([name]) => name)), ...CHECKED_ELSEWHERE];

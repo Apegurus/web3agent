@@ -7,7 +7,9 @@ import {
 } from "./coingecko.js";
 import { lookupTokenByAddress } from "./registry.js";
 
-const PRICE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+// A write is priced again when it is confirmed, so a price must not get old. The price services
+// renew theirs about once a minute.
+const PRICE_CACHE_TTL_MS = 60_000;
 
 // Internal-only cache type — not a tool schema, no Zod needed
 interface CachedPrice {
@@ -171,14 +173,19 @@ export async function getAssetPriceUsd(symbol: string): Promise<number | null> {
     if (!response.ok) return null;
 
     const data = (await response.json()) as Record<string, { usd?: number }>;
-    const price = data[id]?.usd;
-    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+    const price = toPrice(data[id]?.usd);
+    if (price === null) return null;
     priceCache.set(id, { priceUsd: price, fetchedAt: Date.now() });
     return price;
   } catch (e: unknown) {
     process.stderr.write(`[tokens] CoinGecko asset price failed for ${normalized}: ${e}\n`);
     return null;
   }
+}
+
+/** A price that can be used, or null. */
+function toPrice(price: unknown): number | null {
+  return typeof price === "number" && Number.isFinite(price) && price > 0 ? price : null;
 }
 
 async function fetchCoinGeckoTokenPrice(address: string, chainId: number): Promise<number | null> {
@@ -200,7 +207,7 @@ async function fetchCoinGeckoTokenPrice(address: string, chainId: number): Promi
     if (!response.ok) return null;
 
     const data = (await response.json()) as Record<string, { usd?: number }>;
-    return data[address]?.usd ?? null;
+    return toPrice(data[address]?.usd);
   } catch (e: unknown) {
     process.stderr.write(`[tokens] CoinGecko token price failed for ${address}: ${e}\n`);
     return null;
@@ -232,10 +239,7 @@ async function fetchDexScreenerPrice(address: string, chainId: number): Promise<
     const [pair] = (data.pairs ?? [])
       .filter((p) => p.chainId === expectedChain && p.baseToken?.address?.toLowerCase() === address)
       .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
-    if (!pair?.priceUsd) return null;
-
-    const price = Number(pair.priceUsd);
-    return Number.isNaN(price) ? null : price;
+    return toPrice(Number(pair?.priceUsd));
   } catch (e: unknown) {
     process.stderr.write(`[tokens] DexScreener price failed for ${address}: ${e}\n`);
     return null;

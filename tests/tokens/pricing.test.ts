@@ -56,6 +56,45 @@ describe("getTokenPriceUsd", () => {
     expect(mockResilientFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("looks a price up again after a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const token = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
+    const answer = (usd: number) => jsonResponse({ [token]: { usd }, bitcoin: { usd } });
+    try {
+      for (const getPrice of [() => getTokenPriceUsd(token, 1), () => getAssetPriceUsd("BTC")]) {
+        mockResilientFetch.mockResolvedValueOnce(answer(7)).mockResolvedValueOnce(answer(9));
+        expect(await getPrice()).toBe(7);
+        vi.advanceTimersByTime(59_000);
+        expect(await getPrice()).toBe(7);
+        vi.advanceTimersByTime(2_000);
+        expect(await getPrice()).toBe(9);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, -1, "7.42", null])("asks DexScreener when CoinGecko says %j", async (usd) => {
+    const token = "0xunknowntoken";
+    const pair = { chainId: "ethereum", priceUsd: "3.50", baseToken: { address: token } };
+    mockResilientFetch
+      .mockResolvedValueOnce(jsonResponse({ [token]: { usd } }))
+      .mockResolvedValueOnce(jsonResponse({ pairs: [pair] }));
+    expect(await getTokenPriceUsd(token, 1)).toBe(3.5);
+  });
+
+  it.each(["0", "-1", "Infinity", "much", "", undefined])(
+    "has no price when DexScreener says %j",
+    async (priceUsd) => {
+      const token = "0xunknowntoken";
+      const pair = { chainId: "ethereum", priceUsd, baseToken: { address: token } };
+      mockResilientFetch
+        .mockResolvedValueOnce(jsonResponse({}))
+        .mockResolvedValueOnce(jsonResponse({ pairs: [pair] }));
+      expect(await getTokenPriceUsd(token, 1)).toBeNull();
+    }
+  );
+
   it("falls back to DexScreener when CoinGecko fails", async () => {
     // priceUsd is the price of the base token, so a pair that quotes in our token says nothing
     const deepest = { liquidity: { usd: 5_000_000 } };

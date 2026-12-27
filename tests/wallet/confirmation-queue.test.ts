@@ -120,14 +120,7 @@ describe("confirmation queue", () => {
     const mocked = vi.mocked(appendAuditLogMock);
     mocked.mockClear();
     registerExecutor("claimed-swap", noopExecutor);
-    const { id } = queue.enqueue(
-      "claimed-swap",
-      "Claimed swap",
-      { amount: "1" },
-      noopExecutor,
-      undefined,
-      "financial"
-    );
+    const { id } = queue.enqueue("claimed-swap", "Claimed swap", { amount: "1" }, noopExecutor);
 
     // When: execution is claimed and a new process restores the queue
     const claim = await queue.claimForExecution(id as string);
@@ -150,13 +143,16 @@ describe("confirmation queue", () => {
 
   it("Given an execution claim released before submission When release returns Then restart restores the pending operation", async () => {
     registerExecutor("released-swap", noopExecutor);
+    const spend = { kind: "asset", asset: "USDC", amount: 5 } as const;
+    const quote = { usd: 5, knownUsd: 5, text: "5 USDC, about $5.00" };
     const { id } = queue.enqueue(
       "released-swap",
       "Released swap",
       { amount: "1" },
       noopExecutor,
       undefined,
-      "financial"
+      spend,
+      quote
     );
     await queue.claimForExecution(id as string);
 
@@ -169,7 +165,7 @@ describe("confirmation queue", () => {
 
     expect(persisted).toEqual([expect.not.objectContaining({ executionState: "claimed" })]);
     expect(restored).toBe(1);
-    expect(restoredQueue.confirm(id as string)?.operation.id).toBe(id);
+    expect(restoredQueue.list()).toMatchObject([{ id, spend, quote }]);
     await restoredQueue.flushPendingPersists();
   });
 
@@ -216,9 +212,11 @@ describe("confirmation queue", () => {
   });
 
   it.each([
-    ["is past its TTL", { version: VERSION, createdAt: new Date(Date.now() - 60 * 60 * 1000) }],
-    ["comes from another version", { version: "0.6.3", createdAt: new Date() }],
-    ["names no version", { createdAt: new Date() }],
+    ["is past its TTL", { createdAt: new Date(Date.now() - 60 * 60 * 1000) }],
+    ["comes from another version", { version: "0.6.3" }],
+    ["names no version", { version: undefined }],
+    ["doesn't say what it spends", { spend: undefined }],
+    ["doesn't say what it was worth", { quote: undefined }],
   ])("expires a saved operation that %s", async (_case, saved) => {
     const { appendAuditLog: appendAuditLogMock } = await import("../../src/wallet/audit.js");
     const mocked = vi.mocked(appendAuditLogMock);
@@ -230,8 +228,11 @@ describe("confirmation queue", () => {
       type: "saved-swap",
       description: "Saved swap",
       params: { amount: "1" },
+      createdAt: new Date(),
       ttlMs: 30 * 60 * 1000,
-      riskLevel: "financial",
+      version: VERSION,
+      spend: { kind: "unknown" },
+      quote: { usd: null, knownUsd: 0, text: "value unknown" },
     };
     await writeFile(pendingOpsPath, JSON.stringify([{ ...operation, ...saved }]));
 

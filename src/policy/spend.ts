@@ -8,7 +8,7 @@ import { withTimeout } from "../utils/timeout.js";
 const PRICING_TIMEOUT_MS = 15_000;
 
 /** Nobody owns this many units of a token, so an approval this large means "no limit". */
-const UNLIMITED = 2n ** 159n;
+export const UNLIMITED = 2n ** 159n;
 
 /** What a write takes out of the wallet or an exchange account. Every write has to say. */
 export type Spend =
@@ -18,8 +18,8 @@ export type Spend =
   | { kind: "unknown" }
   /** Tokens in their smallest units. The zero address stands for the chain's own coin. */
   | { kind: "tokens"; chainId: number; amounts: { token: string; amount: string }[] }
-  /** Part of an exchange balance. */
-  | { kind: "asset"; asset: string; amount: number };
+  /** Part of an exchange balance. `uncapped` means the amount is only what it takes right now. */
+  | { kind: "asset"; asset: string; amount: number; uncapped?: boolean };
 
 export const NO_SPEND: Spend = { kind: "none" };
 export const UNKNOWN_SPEND: Spend = { kind: "unknown" };
@@ -29,18 +29,25 @@ export function tokenSpend(chainId: number, token: string, amount: string): Spen
 }
 
 export interface SpendQuote {
-  /** Dollar value. null when it is unknown, 0 when nothing but network fees leaves. */
+  /** Dollar value. null when nobody can say, 0 when nothing but network fees leaves. */
   usd: number | null;
+  /** The part of the value that is known. The limits count it even when `usd` is null. */
+  knownUsd: number;
   /** The part paid in a chain's own coin. The reserve protects that balance. */
   native?: { chainId: number; usd: number };
-  /** For the person who approves, e.g. "5 USDC on Base, about $5.00". Empty when usd is 0. */
+  /** For the person who approves, e.g. "5 USDC on Base, about $5.00". Empty when nothing leaves. */
   text: string;
 }
 
-function describeUsd(usd: number | null): string {
-  if (usd === null) return "value unknown";
+function describeUsd(usd: number): string {
   if (usd < 0.01) return "less than $0.01";
   return usd < 1e12 ? `about $${usd.toFixed(2)}` : "more than $1 trillion";
+}
+
+/** What to say about a value, of which a part may be unknown. */
+function describeValue(knownUsd: number, partlyUnknown: boolean): string {
+  if (knownUsd === 0) return partlyUnknown ? "value unknown" : "";
+  return `${describeUsd(knownUsd)}${partlyUnknown ? " plus an unknown value" : ""}`;
 }
 
 async function getTokenInfo(
@@ -58,15 +65,25 @@ async function getTokenInfo(
 }
 
 async function quoteToken(chainId: number, token: string, amount: string) {
-  const info = await getTokenInfo(chainId, token);
-  if (!info || !/^\d+$/.test(amount)) return { usd: null, text: "an unknown token or amount" };
-
   const units = BigInt(amount);
-  const quantity = formatUnits(units, info.decimals);
-  const text = `${units >= UNLIMITED ? "unlimited" : quantity} ${info.symbol}`;
-  if (units === 0n) return { usd: 0, text };
-  const price = await getTokenPriceUsd(token, chainId);
-  return { usd: price ? Number(quantity) * price : null, text };
+  // Without the token's decimals, its smallest units are all there is to show.
+  let text = `${amount} units of ${token}`;
+  const getUsd = async (): Promise<number | null> => {
+    const info = await getTokenInfo(chainId, token);
+    if (!info) return null;
+    const quantity = formatUnits(units, info.decimals);
+    text = `${units >= UNLIMITED ? "unlimited" : quantity} ${info.symbol}`;
+    const price = units > 0n ? await getTokenPriceUsd(token, chainId) : null;
+    return price ? Number(quantity) * price : null;
+  };
+
+  try {
+    const usd = await withTimeout(getUsd(), PRICING_TIMEOUT_MS, "Pricing");
+    return { usd: units > 0n ? usd : 0, text };
+  } catch (e: unknown) {
+    process.stderr.write(`[policy] Could not price ${token}: ${e}\n`);
+    return { usd: units > 0n ? null : 0, text };
+  }
 }
 
 async function quoteTokens(spend: Extract<Spend, { kind: "tokens" }>): Promise<SpendQuote> {
@@ -79,35 +96,42 @@ async function quoteTokens(spend: Extract<Spend, { kind: "tokens" }>): Promise<S
   );
   const total = (list: typeof parts) => list.reduce((sum, part) => sum + (part.usd ?? 0), 0);
 
-  const usd = parts.some((part) => part.usd === null) ? null : total(parts);
-  if (usd === 0) return { usd, text: "" };
+  const knownUsd = total(parts);
   const nativeUsd = total(parts.filter((part) => part.native));
+  const partlyUnknown = parts.some((part) => part.usd === null);
   const amounts = parts.map((part) => part.text).join(" and ");
+  const value = describeValue(knownUsd, partlyUnknown);
   return {
-    usd,
+    usd: partlyUnknown ? null : knownUsd,
+    knownUsd,
     ...(nativeUsd > 0 ? { native: { chainId, usd: nativeUsd } } : {}),
-    text: `${amounts} on ${getChainName(chainId)}, ${describeUsd(usd)}`,
+    text: `${amounts} on ${getChainName(chainId)}${value && `, ${value}`}`,
   };
 }
 
-async function quoteAsset(asset: string, amount: number): Promise<SpendQuote> {
-  const price = Number.isFinite(amount) && amount > 0 ? await getAssetPriceUsd(asset) : null;
-  const usd = price ? amount * price : null;
+async function quoteAsset(spend: Extract<Spend, { kind: "asset" }>): Promise<SpendQuote> {
+  const { asset, amount, uncapped } = spend;
+  const price = await withTimeout(getAssetPriceUsd(asset), PRICING_TIMEOUT_MS, "Pricing");
+  const knownUsd = price ? amount * price : 0;
   // Fifteen digits leave out rounding noise like 0.30000000000000004
-  return { usd, text: `${Number(amount.toPrecision(15))} ${asset}, ${describeUsd(usd)}` };
+  const quantity = `${Number(amount.toPrecision(15))} ${asset}`;
+  const value = describeValue(knownUsd, price === null);
+  if (!uncapped) return { usd: price && knownUsd, knownUsd, text: `${quantity}, ${value}` };
+  return {
+    usd: null,
+    knownUsd,
+    text: `${quantity} at the current price, ${value}, but it can take more`,
+  };
 }
 
 /** Prices a spend. Anything that can't be priced is unknown, never free. */
 export async function quoteSpend(spend: Spend): Promise<SpendQuote> {
-  const unknown = { usd: null, text: describeUsd(null) };
-  if (spend.kind === "none") return { usd: 0, text: "" };
-  if (spend.kind === "unknown") return unknown;
+  if (spend.kind === "none") return { usd: 0, knownUsd: 0, text: "" };
   try {
-    const quote =
-      spend.kind === "tokens" ? quoteTokens(spend) : quoteAsset(spend.asset, spend.amount);
-    return await withTimeout(quote, PRICING_TIMEOUT_MS, "Pricing");
+    if (spend.kind === "tokens") return await quoteTokens(spend);
+    if (spend.kind === "asset") return await quoteAsset(spend);
   } catch (e: unknown) {
     process.stderr.write(`[policy] Could not price a write: ${e}\n`);
-    return unknown;
   }
+  return { usd: null, knownUsd: 0, text: "value unknown" };
 }

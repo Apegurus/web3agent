@@ -12,11 +12,13 @@ function decide(
   request: Partial<PolicyEvaluationRequest> = {},
   limits: Partial<TreasuryPolicy> = {}
 ) {
+  const { usd = 50 } = request;
   return evaluatePolicy(
     { ...DEFAULT_TREASURY_POLICY, ...limits },
     {
       toolName: "evm_transfer_erc20",
-      usd: 50,
+      usd,
+      knownUsd: usd ?? 0,
       nativeUsd: 0,
       walletBalanceUsd: null,
       approval: false,
@@ -70,6 +72,20 @@ describe("evaluatePolicy", () => {
     expect(decision.message).toContain("CONFIRM_WRITES=true");
   });
 
+  it.each([
+    { knownUsd: 150, spent: 0, reasonCode: "SINGLE_TX_LIMIT" },
+    { knownUsd: 60, spent: 480, reasonCode: "HOURLY_LIMIT" },
+    { knownUsd: 60, spent: 0, reasonCode: "VALUE_UNKNOWN" },
+  ])(
+    "counts the known $knownUsd dollars of an unknown value: $reasonCode",
+    ({ knownUsd, spent, reasonCode }) => {
+      spendEarlier(spent);
+      const decision = decide({ usd: null, knownUsd, approval: true });
+      expect(decision.reasonCode).toBe(reasonCode);
+      expect(decision.action).toBe(reasonCode === "VALUE_UNKNOWN" ? "allow" : "deny");
+    }
+  );
+
   it.each([Number.NaN, Number.POSITIVE_INFINITY])("refuses a value of %s", (usd) => {
     expect(decide({ usd, approval: true }).action).toBe("deny");
   });
@@ -108,6 +124,12 @@ describe("evaluatePolicy: the reserve in the chain's own coin", () => {
     { nativeUsd: 50, walletBalanceUsd: null, reasonCode: "BALANCE_UNKNOWN" },
   ])("decides $reasonCode", ({ nativeUsd, walletBalanceUsd, reasonCode }) => {
     expect(decide({ usd: nativeUsd, nativeUsd, walletBalanceUsd }).reasonCode).toBe(reasonCode);
+  });
+
+  it("holds when the rest of the value is unknown", () => {
+    const write = { usd: null, knownUsd: 30, nativeUsd: 30, approval: true };
+    expect(decide({ ...write, walletBalanceUsd: 35 }).reasonCode).toBe("MIN_RESERVE");
+    expect(decide({ ...write, walletBalanceUsd: 100 }).reasonCode).toBe("VALUE_UNKNOWN");
   });
 
   it("doesn't count tokens", () => {

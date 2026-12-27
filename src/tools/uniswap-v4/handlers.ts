@@ -196,8 +196,10 @@ async function queueLifecycleWrite(rawOperation: unknown, toolName: string) {
   if (walletError !== null) return walletError;
   try {
     const plan = await prepareUniswapV4WritePlan(operation);
+    const recipient = "recipient" in operation ? operation.recipient : undefined;
+    const payee = recipient ? `, paying ${recipient}` : "";
     return executeWrite({
-      description: `Execute persisted Uniswap v4 ${operation.kind} plan on chain ${operation.chainId}`,
+      description: `Execute persisted Uniswap v4 ${operation.kind} plan on chain ${operation.chainId}${payee}`,
       executor: executeUniswapV4WritePlan,
       params: { ...plan },
       spend: getLifecycleSpend(operation),

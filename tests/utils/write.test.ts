@@ -86,7 +86,8 @@ describe("executeWrite", () => {
       { to: "0xabc" },
       executor,
       WALLET,
-      FIVE_USDC
+      FIVE_USDC,
+      { usd: 5, knownUsd: 5, text: "5 USDC, about $5.00" }
     );
     expect(executor).not.toHaveBeenCalled();
   });
@@ -98,6 +99,30 @@ describe("executeWrite", () => {
     const result = await write({ spend });
     expect(mocks.enqueue.mock.calls[0][1]).toBe(description);
     expect(result.structuredContent).toMatchObject({ data: { estimatedUsd } });
+  });
+
+  // Contracts would read some of these as an amount, while nobody could price them
+  it.each(["0x5", " 5", "1.5", "-5", "1e3", ""])("refuses the token amount %j", async (amount) => {
+    const amounts = [
+      { token: WALLET, amount: "5" },
+      { token: WALLET, amount },
+    ];
+    const spend: Spend = { kind: "tokens", chainId: 1, amounts };
+    expect((await write({ spend })).structuredContent).toMatchObject({
+      error: { code: "INVALID_PARAMS" },
+    });
+    mocks.queue.enabled = false;
+    expect((await write({ spend })).isError).toBe(true);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(executor).not.toHaveBeenCalled();
+  });
+
+  it("neither queues nor runs a write when approvals are turned off during the check", async () => {
+    mocks.enqueue.mockReturnValue({ queued: false, id: null, summary: "Off" });
+    expect((await write()).structuredContent).toMatchObject({
+      error: { code: "APPROVALS_CHANGED" },
+    });
+    expect(executor).not.toHaveBeenCalled();
   });
 
   it("doesn't queue a write above the limits", async () => {
@@ -130,6 +155,10 @@ describe("showInApproval", () => {
     expect(showInApproval({ note: "a\nb", amounts: ["1", 2] })).toBe(
       '{"note":"a\\nb","amounts":["1",2]}'
     );
+  });
+
+  it("says when there is nothing", () => {
+    expect(showInApproval(undefined)).toBe("nothing");
   });
 
   it("says when it leaves something out", () => {

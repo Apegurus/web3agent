@@ -37,8 +37,10 @@ export async function restorePendingOperations(
 
     const createdAt = new Date(serialized.createdAt);
     const isTooOld = now - createdAt.getTime() > serialized.ttlMs;
-    // Another version may read the saved values differently from what was shown for approval
-    if (isTooOld || serialized.version !== VERSION) {
+    // Another version may read the saved values differently from what was shown for approval.
+    // Early 0.7.0 previews saved no spend and no quote.
+    const isIncomplete = !serialized.spend || !serialized.quote;
+    if (isTooOld || serialized.version !== VERSION || isIncomplete) {
       droppedEntries = true;
       appendAuditLog({
         action: "EXPIRED",
@@ -73,6 +75,7 @@ export async function restorePendingOperations(
       ttlMs: serialized.ttlMs,
       walletAddress: serialized.walletAddress,
       spend: serialized.spend,
+      quote: serialized.quote,
     });
   }
 
