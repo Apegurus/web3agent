@@ -56,6 +56,8 @@ function price(
 }
 
 const usdt = (amount: number) => ({ kind: "asset", asset: "USDT", amount });
+/** A market buy pays whatever the sellers ask, so this is only an estimate. */
+const aboutUsdt = (amount: number) => ({ ...usdt(amount), uncapped: true });
 
 describe("getCcxtSpend", () => {
   afterEach(() => {
@@ -70,19 +72,21 @@ describe("getCcxtSpend", () => {
   );
 
   it.each([
-    ["a limit buy at its price", ["BTC/USDT", "limit", "buy", 2, 50], 100],
-    ["amounts and prices in text", ["BTC/USDT", "limit", "buy", "2", "50"], 100],
-    ["a cheap limit sell at the market's price", ["BTC/USDT", "limit", "sell", 2, 0.01], 220],
-    ["an expensive limit sell at its price", ["BTC/USDT", "limit", "sell", 2, 500], 1000],
-    ["a market sell at the market's price", ["BTC/USDT", "market", "sell", 2], 220],
-    ["a market buy at the market's price", ["BTC/USDT", "market", "buy", 2], 220],
-    ["a market buy with a made-up price", ["BTC/USDT", "market", "buy", 2, 0.01], 220],
-    ["a side it doesn't know like a sell", ["BTC/USDT", "limit", "BUY", 2, 0.01], 220],
-    ["a perpetual with one coin per contract", ["BTC/USDT:USDT", "limit", "buy", 2, 50], 100],
+    ["a limit buy at its price", ["BTC/USDT", "limit", "buy", 2, 50], usdt(100)],
+    ["amounts and prices in text", ["BTC/USDT", "limit", "buy", "2", "50"], usdt(100)],
+    ["a cheap limit sell at the market's price", ["BTC/USDT", "limit", "sell", 2, 0.01], usdt(220)],
+    ["an expensive limit sell at its price", ["BTC/USDT", "limit", "sell", 2, 500], usdt(1000)],
+    ["a market sell at the market's price", ["BTC/USDT", "market", "sell", 2], usdt(220)],
+    ["a market buy as an estimate", ["BTC/USDT", "market", "buy", 2], aboutUsdt(220)],
+    ["a market buy with a made-up price", ["BTC/USDT", "market", "buy", 2, 0.01], aboutUsdt(220)],
+    ["a perpetual's market buy", ["BTC/USDT:USDT", "market", "buy", 2], aboutUsdt(220)],
+    ["a limit order on an unknown side", ["BTC/USDT", "limit", "BUY", 2, 0.01], usdt(220)],
+    ["a market order on an unknown side", ["BTC/USDT", "market", "BUY", 2], aboutUsdt(220)],
+    ["a perpetual with one coin per contract", ["BTC/USDT:USDT", "limit", "buy", 2, 50], usdt(100)],
   ])("prices %s", async (_case, args, expected) => {
-    expect(await price("createOrder", args)).toEqual(usdt(expected));
+    expect(await price("createOrder", args)).toEqual(expected);
     // An edit names the order it replaces first
-    expect(await price("editOrder", ["order-1", ...args])).toEqual(usdt(expected));
+    expect(await price("editOrder", ["order-1", ...args])).toEqual(expected);
   });
 
   it("counts every coin of a contract", async () => {
@@ -144,7 +148,7 @@ describe("getCcxtSpend", () => {
       ["gate", { createOrder: { createMarketBuyOrderRequiresPrice: false } }],
     ])("counts the coins on %s with the options %j if they cost more", async (id, options) => {
       const exchange = createExchange(id, options);
-      expect(await createOrder(exchange, "market", "buy")).toEqual(usdt(220));
+      expect(await createOrder(exchange, "market", "buy")).toEqual(aboutUsdt(220));
 
       // 2 can mean 2 USDT here, and two of these coins cost less
       exchange.fetchTicker = async () => ({ last: 0.9 });
@@ -157,14 +161,14 @@ describe("getCcxtSpend", () => {
     it("counts cheap coins on exchanges that always mean coins", async () => {
       const exchange = createExchange("binance");
       exchange.fetchTicker = async () => ({ last: 0.9 });
-      expect(await createOrder(exchange, "market", "buy")).toEqual(usdt(1.8));
+      expect(await createOrder(exchange, "market", "buy")).toEqual(aboutUsdt(1.8));
     });
 
     it("counts cheap perpetuals, which are never bought with an amount of money", async () => {
       const exchange = createExchange("bybit");
       exchange.fetchTicker = async () => ({ last: 0.9 });
       const order = ["BTC/USDT:USDT", "market", "buy", 2];
-      expect(await price("createOrder", order, { exchange })).toEqual(usdt(1.8));
+      expect(await price("createOrder", order, { exchange })).toEqual(aboutUsdt(1.8));
     });
 
     it.each(["luno", "coinmate"])("doesn't guess on %s, which always means money", async (id) => {
@@ -213,7 +217,7 @@ describe("getCcxtSpend", () => {
         price("createOrder", ["BTC/USDT", type, side, 2, limit], {
           params: { [setting]: trigger },
         });
-      expect(await order("market", "buy", null, 150)).toEqual(usdt(300));
+      expect(await order("market", "buy", null, 150)).toEqual(aboutUsdt(300));
       expect(await order("market", "sell", null, "150")).toEqual(usdt(300));
       expect(await order("market", "sell", null, 50)).toEqual(usdt(220));
       expect(await order("limit", "sell", 120, 150)).toEqual(usdt(300));

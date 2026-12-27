@@ -362,7 +362,8 @@ export function getCcxtToolDefinitions(): ToolDefinition[] {
       category: "orders",
       description:
         "Invoke an authenticated mutating CCXT method using a configured named account. " +
-        "This covers order placement, cancellation, leverage, transfers, withdrawals, and private implicit write endpoints.",
+        "This covers order placement, cancellation, leverage, transfers, withdrawals, and private implicit write endpoints. " +
+        "A market buy has no upper price, so it is refused while confirmations are off. Use a limit order then.",
       inputSchema: zodToJsonSchema(ccxtPrivateWriteSchema) as Record<string, unknown>,
       handler: handleCcxtPrivateWrite,
       riskLevel: (args: Record<string, unknown>) => {
@@ -378,5 +379,7 @@ export function getCcxtToolDefinitions(): ToolDefinition[] {
 }
 
 export function registerCcxtExecutors(): void {
-  registerExecutor("ccxt_private_write", executeCcxtPrivateWrite);
+  registerExecutor("ccxt_private_write", executeCcxtPrivateWrite, (params) =>
+    getCcxtSpend(params as CcxtPrivateWriteInput, getCcxtRuntimeState().factory)
+  );
 }

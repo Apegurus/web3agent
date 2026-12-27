@@ -100,7 +100,10 @@ async function getOrderSpend(
   const coinPrice = getHighest([marketPrice, price, ...triggers]);
   const spotMarketBuy = market.spot && type === "market" && side !== "sell";
   if (spotMarketBuy && mayCostMoreThanCoins(exchange, coinPrice)) return UNKNOWN_SPEND;
-  return assetSpend(market.quote, coins * coinPrice);
+  const spend = assetSpend(market.quote, coins * coinPrice);
+  // A market buy pays whatever the sellers ask, and nobody knows that before it is filled.
+  const uncapped = type === "market" && side !== "sell";
+  return uncapped && spend.kind === "asset" ? { ...spend, uncapped } : spend;
 }
 
 /** What a private write takes out of the exchange account. */

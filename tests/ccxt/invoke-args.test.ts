@@ -1,5 +1,6 @@
 import ccxt from "ccxt";
 import { describe, expect, it } from "vitest";
+import { classifyCcxtMethod } from "../../src/ccxt/classification.js";
 import type { CcxtExchangeFactory } from "../../src/ccxt/factory.js";
 import { buildMethodArgs, invokeCcxtPrivateWrite } from "../../src/ccxt/invoke.js";
 import type { CcxtExchangeLike } from "../../src/ccxt/types.js";
@@ -50,15 +51,24 @@ describe("the arguments of an exchange write", () => {
     });
   });
 
-  it.each([
-    ...["createOrder", "editOrder", "cancelOrder", "cancelAllOrders"],
-    ...["setLeverage", "setMarginMode", "withdraw", "transfer"],
-  ])("put the settings of %s where the installed ccxt looks for them", (method) => {
-    const { prototype } = (ccxt as unknown as { Exchange: { prototype: Record<string, unknown> } })
-      .Exchange;
-    const [, signature] = /\(([^)]*)\)/.exec(String(prototype[method])) ?? [];
-    const names = signature.split(",").map((parameter) => parameter.trim().split(" ")[0]);
-    expect(buildMethodArgs(method, [], { any: 1 }).length - 1).toBe(names.indexOf("params"));
+  it("put the settings where every exchange of the installed ccxt looks for them", () => {
+    const library = ccxt as unknown as Record<string, { prototype: Record<string, unknown> }>;
+    const misplaced: string[] = [];
+    const compared = new Set<string>();
+    for (const id of ["Exchange", ...ccxt.exchanges]) {
+      const { prototype } = library[id];
+      for (const method of Object.getOwnPropertyNames(prototype)) {
+        if (classifyCcxtMethod(method) === "deny") continue;
+        const [, signature = ""] = /\(([^)]*)\)/.exec(String(prototype[method])) ?? [];
+        const names = signature.split(",").map((parameter) => parameter.trim().split(" ")[0]);
+        const position = buildMethodArgs(method, [], { any: 1 }).length - 1;
+        if (position !== names.indexOf("params")) misplaced.push(`${id}.${method}`);
+        compared.add(method);
+      }
+    }
+    expect(misplaced).toEqual([]);
+    // All methods web3agent allows by name, except two that this ccxt doesn't have
+    expect(compared.size).toBeGreaterThan(48);
   });
 
   it("stay as they are without settings, except that null means left out", () => {

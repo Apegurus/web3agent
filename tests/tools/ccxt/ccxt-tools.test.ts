@@ -104,7 +104,7 @@ vi.mock("../../../src/ccxt/invoke.js", async (importOriginal) => ({
 import type { CcxtPrivateWriteInput } from "../../../src/api/types.js";
 import { getSpendWindow, resetSpendRecords } from "../../../src/policy/spend-tracker.js";
 import { UNKNOWN_SPEND } from "../../../src/policy/spend.js";
-import { getCcxtToolDefinitions } from "../../../src/tools/ccxt/index.js";
+import { getCcxtToolDefinitions, registerCcxtExecutors } from "../../../src/tools/ccxt/index.js";
 import { transactionConfirm } from "../../../src/tools/wallet/transaction-confirm.js";
 import { confirmationQueue } from "../../../src/wallet/confirmation.js";
 
@@ -341,6 +341,17 @@ describe("ccxt_private_write", () => {
     expect(getSpendWindow().dailyUsd).toBe(50);
   });
 
+  it("prices an order again when it is confirmed", async () => {
+    registerCcxtExecutors();
+    const id = (await write(order))?.data?.id;
+    mockState.getCcxtSpend.mockClear().mockResolvedValue(usdt(500));
+    expect((await transactionConfirm({ id })).structuredContent).toMatchObject({
+      error: { code: "POLICY_DENIED" },
+    });
+    expect(mockState.getCcxtSpend.mock.calls).toEqual([[order, expect.anything()]]);
+    expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
+  });
+
   it("runs an order at once when approvals are off", async () => {
     confirmationQueue.enabled = false;
     expect((await write(order))?.data).toEqual({ result: { id: "order-1" } });
@@ -365,6 +376,21 @@ describe("ccxt_private_write", () => {
     confirmationQueue.enabled = false;
     expect((await write(order))?.error).toMatchObject({ code: "POLICY_DENIED" });
     expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
+  });
+
+  it("asks for a market buy with its estimate, and refuses it when approvals are off", async () => {
+    mockState.getCcxtSpend.mockResolvedValue({ ...usdt(50), uncapped: true });
+    const queued = await write(order);
+    expect(queued?.data?.summary).toContain(
+      "(50 USDT at the current price, about $50.00, but it can take more)"
+    );
+    await transactionConfirm({ id: queued?.data?.id });
+    expect(mockState.invokeCcxtPrivateWrite).toHaveBeenCalledOnce();
+    expect(getSpendWindow().dailyUsd).toBe(50);
+
+    confirmationQueue.enabled = false;
+    expect((await write(order))?.error).toMatchObject({ code: "POLICY_DENIED" });
+    expect(mockState.invokeCcxtPrivateWrite).toHaveBeenCalledOnce();
   });
 
   it.each([
