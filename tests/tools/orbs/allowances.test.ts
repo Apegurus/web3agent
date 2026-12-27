@@ -38,10 +38,20 @@ const account = privateKeyToAccount(`0x${"a".repeat(64)}`);
 
 interface TokenRules {
   allowance: bigint;
-  /** USDT on Ethereum refuses to change an allowance that isn't zero. */
-  onlyFromZero?: boolean;
-  reverts?: boolean;
+  /** What the node answers for a change from one amount to another. The usual answer is "true". */
+  answerChange?: () => Hex;
+  /** Fails every approval of an amount. */
+  failure?: "on chain" | "before it is sent";
 }
+
+const encodeAnswer = (result: boolean) =>
+  encodeFunctionResult({ abi: erc20Abi, functionName: "approve", result });
+
+const failWith = (message: string, code: number) => () => {
+  throw Object.assign(new Error(message), { code });
+};
+/** USDT on Ethereum refuses to change an allowance that isn't zero. */
+const refuse = failWith("execution reverted", 3);
 
 /** A token contract that viem's real client talks to. Returns the approvals it gets. */
 function createToken(token: TokenRules): { spender: Hex; amount: bigint }[] {
@@ -49,19 +59,21 @@ function createToken(token: TokenRules): { spender: Hex; amount: bigint }[] {
   mocks.request.mockImplementation(async ({ method, params }) => {
     if (method === "eth_blockNumber") return "0x10";
     if (method === "eth_getTransactionReceipt") {
-      return { status: token.reverts ? "0x0" : "0x1", blockNumber: "0x10", transactionHash: HASH };
+      const status = token.failure === "on chain" ? "0x0" : "0x1";
+      return { status, blockNumber: "0x10", transactionHash: HASH };
     }
     if (method !== "eth_call") throw new Error(`Unexpected request: ${method}`);
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: params[0].data });
     if (functionName === "allowance") {
       return encodeFunctionResult({ abi: erc20Abi, functionName, result: token.allowance });
     }
-    if (token.onlyFromZero && token.allowance > 0n && args?.[1] !== 0n) throw new Error("reverted");
-    return encodeFunctionResult({ abi: erc20Abi, functionName: "approve", result: true });
+    const isChange = token.allowance > 0n && args?.[1] !== 0n;
+    return isChange && token.answerChange ? token.answerChange() : encodeAnswer(true);
   });
   mocks.writeContract.mockImplementation(async ({ address, functionName, args }) => {
     expect({ address, functionName }).toEqual({ address: TOKEN, functionName: "approve" });
     const [spender, amount] = args;
+    if (amount > 0n && token.failure === "before it is sent") throw new Error("no gas");
     approvals.push({ spender, amount });
     token.allowance = amount;
     return HASH;
@@ -103,7 +115,7 @@ describe("the allowance for an Orbs swap", () => {
   });
 
   it("can still be changed after an approval that failed", async () => {
-    createToken({ allowance: 0n, reverts: true });
+    createToken({ allowance: 0n, failure: "on chain" });
     await expect(prepare()).rejects.toThrow(`${HASH} failed`);
     const approvals = createToken({ allowance: 0n });
     await prepare();
@@ -134,13 +146,42 @@ describe("the allowance for an Orbs order", () => {
     expect(approvals).toEqual([{ spender, amount: 900n }]);
   });
 
-  it("starts from zero for a token that needs it", async () => {
-    const approvals = createToken({ allowance: 400n, onlyFromZero: true });
-    expect((await executeSpotOrderNow(order)).isError).toBe(false);
-    expect(approvals).toEqual([
-      { spender, amount: 0n },
-      { spender, amount: 900n },
-    ]);
+  it.each([
+    ["refuses a change", refuse, [0n, 900n]],
+    ["answers a change with no", () => encodeAnswer(false), [0n, 900n]],
+    ["answers a change with nothing", () => "0x" as const, [900n]],
+  ])(
+    "starts from zero only if it has to, when a token %s",
+    async (_case, answerChange, amounts) => {
+      const approvals = createToken({ allowance: 400n, answerChange });
+      expect((await executeSpotOrderNow(order)).isError).toBe(false);
+      expect(approvals).toEqual(amounts.map((amount) => ({ spender, amount })));
+    }
+  );
+
+  it("stays as it is when the node can't say what the token does", async () => {
+    const answerChange = failWith("offline", 4900);
+    const approvals = createToken({ allowance: 400n, answerChange });
+    expect((await executeSpotOrderNow(order)).isError).toBe(true);
+    expect(approvals).toEqual([]);
+    expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
+  });
+
+  it("says what open orders need when it is zero and can't be raised", async () => {
+    createToken({ allowance: 400n, answerChange: refuse, failure: "before it is sent" });
+    expect((await executeSpotOrderNow(order)).structuredContent).toMatchObject({
+      error: { message: expect.stringMatching(/was set to 0 .* still open need 400 .*no gas/) },
+    });
+    expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
+  });
+
+  it("stays as it is when the order can't be signed", async () => {
+    const signTypedData = vi.fn().mockRejectedValue(new Error("locked"));
+    mocks.getActiveAccount.mockReturnValue({ ...account, signTypedData });
+    const approvals = createToken({ allowance: 400n });
+    expect((await executeSpotOrderNow(order)).isError).toBe(true);
+    expect(signTypedData).toHaveBeenCalledOnce();
+    expect(approvals).toEqual([]);
   });
 
   it("needs no change when it is unlimited", async () => {
@@ -150,10 +191,10 @@ describe("the allowance for an Orbs order", () => {
   });
 
   it("has to be in place before the order is sent", async () => {
-    createToken({ allowance: 0n, reverts: true });
+    createToken({ allowance: 0n, failure: "on chain" });
     const result = await executeSpotOrderNow(order);
     expect(result.structuredContent).toMatchObject({
-      error: { code: "ORBS_ORDER_ERROR", message: expect.stringContaining(`${HASH} failed`) },
+      error: { code: "ORBS_ORDER_ERROR", message: `Error: Approval transaction ${HASH} failed` },
     });
     expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
   });

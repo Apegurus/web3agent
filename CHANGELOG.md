@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound prepared 0x approval and execution actions to the canonical Robinhood AllowanceHolder and Settler registry owners before exposing wallet actions.
 - Bound LI.FI same-chain fallback approvals and transactions to trusted LI.FI chain metadata, approved wallet, chain, token path, amount, and native value.
 - Authenticated staged resume states and independently verified confirmed transaction facts before advancing prepared operations.
-- `orbs_swap` signs only when the swap service asks for the approved token and amount, in the form that Permit2 expects.
+- `orbs_swap` signs only an Orbs swap in its known form, for the approved token and amount.
 - Updated the dependencies until `pnpm audit --prod` reports no high or critical findings, including `@modelcontextprotocol/sdk` 1.32.3.
 
 ### Fixed

@@ -99,6 +99,13 @@ const definedAs = (types: object) => ({ ...permit, types: { ...permit.types, ...
 /** Everything as approved, but signed as something that isn't a permit for one transfer. */
 const otherKind = { ...definedAs({ Order: PERMIT }), primaryType: "Order" };
 
+const numberForSwap = {
+  ...definedAs({
+    PermitWitnessTransferFrom: [...PERMIT.slice(0, 4), ...fields("uint256 witness")],
+  }),
+  message: { ...permit.message, witness: "1" },
+};
+
 /**
  * Reads like the approved permit, and its fields have the usual types. But Permit2 goes by position,
  * so this signature lets the address in `a` take an unlimited amount.
@@ -155,6 +162,10 @@ describe("orbs_swap", () => {
     ["a contract with another name", { ...permit, domain: { ...permit.domain, name: "Other" } }],
     ["an unlimited amount under a made-up field name", disguised],
     ["a permit without a swap", definedAs({ PermitWitnessTransferFrom: PERMIT.slice(0, 4) })],
+    ["a permit with a number in place of the swap", numberForSwap],
+    ["a swap with other fields", definedAs({ DutchOutput: fields("address token") })],
+    ["a contract with a version", { ...permit, domain: { ...permit.domain, version: "1" } }],
+    ["a contract defined in another way", definedAs({ EIP712Domain: fields("string name") })],
     [
       "a permit with one more field",
       definedAs({ PermitWitnessTransferFrom: [...PERMIT, ...fields("uint256 x")] }),

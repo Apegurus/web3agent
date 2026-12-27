@@ -16,6 +16,7 @@ if (!("localStorage" in globalThis)) {
   });
 }
 
+import { isDeepStrictEqual } from "node:util";
 import type { Quote } from "@orbs-network/liquidity-hub-sdk";
 import { constructSDK } from "@orbs-network/liquidity-hub-sdk";
 import { type Account, type Hex, createPublicClient } from "viem";
@@ -119,50 +120,69 @@ export function normalizeEip712ForSigning(
   };
 }
 
-/** What Permit2 reads from a signature. A fifth field, the swap itself, follows. */
-const PERMIT_FIELDS = [
-  ["permitted", "TokenPermissions"],
-  ["spender", "address"],
-  ["nonce", "uint256"],
-  ["deadline", "uint256"],
-];
-const TOKEN_PERMISSION_FIELDS = [
-  ["token", "address"],
-  ["amount", "uint256"],
-];
-
-/** Whether a type starts with these fields and has this many others after them. */
-function isDefinedAs(
-  fields: { name: string; type: string }[] | undefined,
-  expected: string[][],
-  others = 0
-): boolean {
-  return (
-    fields?.length === expected.length + others &&
-    expected.every(([name, type], i) => fields[i].name === name && fields[i].type === type)
-  );
-}
+/** How Orbs defines the message for a swap. The first four fields of the permit are Permit2's. */
+const SWAP_TYPES = {
+  PermitWitnessTransferFrom: [
+    { name: "permitted", type: "TokenPermissions" },
+    { name: "spender", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "witness", type: "ExclusiveDutchOrder" },
+  ],
+  TokenPermissions: [
+    { name: "token", type: "address" },
+    { name: "amount", type: "uint256" },
+  ],
+  ExclusiveDutchOrder: [
+    { name: "info", type: "OrderInfo" },
+    { name: "decayStartTime", type: "uint256" },
+    { name: "decayEndTime", type: "uint256" },
+    { name: "exclusiveFiller", type: "address" },
+    { name: "exclusivityOverrideBps", type: "uint256" },
+    { name: "inputToken", type: "address" },
+    { name: "inputStartAmount", type: "uint256" },
+    { name: "inputEndAmount", type: "uint256" },
+    { name: "outputs", type: "DutchOutput[]" },
+  ],
+  OrderInfo: [
+    { name: "reactor", type: "address" },
+    { name: "swapper", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "additionalValidationContract", type: "address" },
+    { name: "additionalValidationData", type: "bytes" },
+  ],
+  DutchOutput: [
+    { name: "token", type: "address" },
+    { name: "startAmount", type: "uint256" },
+    { name: "endAmount", type: "uint256" },
+    { name: "recipient", type: "address" },
+  ],
+};
 
 /**
- * Throws unless normalized typed data lets Permit2 take exactly this amount of this token.
+ * Throws unless normalized typed data is a swap that lets Permit2 take exactly this amount of this
+ * token.
  *
- * The field names and types have to match too. Permit2 reads a signature by position, so a field
- * with a made-up name could put another amount where Permit2 looks for it.
+ * The definitions have to match too. Permit2 reads a signature by position, so a field with a
+ * made-up name could put another amount where Permit2 looks for it.
  */
 export function assertPermitMatches(
   { domain, types, primaryType, message }: ReturnType<typeof normalizeEip712ForSigning>,
   approved: { chainId: number; token: string; amount: string }
 ): void {
-  const permitted = message.permitted as { token?: unknown; amount?: unknown } | undefined;
   const matches =
     primaryType === "PermitWitnessTransferFrom" &&
-    isDefinedAs(types.PermitWitnessTransferFrom, PERMIT_FIELDS, 1) &&
-    isDefinedAs(types.TokenPermissions, TOKEN_PERMISSION_FIELDS) &&
-    domain.name === "Permit2" &&
-    domain.chainId === approved.chainId &&
-    domain.verifyingContract === PERMIT2_ADDRESS.toLowerCase() &&
-    permitted?.token === approved.token.toLowerCase() &&
-    permitted.amount === BigInt(approved.amount).toString();
+    isDeepStrictEqual(types, SWAP_TYPES) &&
+    isDeepStrictEqual(domain, {
+      name: "Permit2",
+      chainId: approved.chainId,
+      verifyingContract: PERMIT2_ADDRESS.toLowerCase(),
+    }) &&
+    isDeepStrictEqual(message.permitted, {
+      token: approved.token.toLowerCase(),
+      amount: BigInt(approved.amount).toString(),
+    });
   if (matches) return;
   throw new Error(
     "The swap service asked for a signature that doesn't match the approved token and amount, so nothing was signed."

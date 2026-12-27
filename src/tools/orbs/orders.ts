@@ -126,15 +126,6 @@ export async function executeSpotOrderNow(
       return formatToolError("WALLET_ERROR", "Active account does not support EIP-712 signing");
     }
 
-    const { token, spender, amount } = prepared.approval;
-    await addAllowance({
-      chainId,
-      account,
-      token: token as Hex,
-      spender: spender as Hex,
-      amount: BigInt(amount),
-    });
-
     const signature = await account.signTypedData({
       domain: {
         ...prepared.typedData.domain,
@@ -146,6 +137,16 @@ export async function executeSpotOrderNow(
     });
 
     const { v, r, s } = splitSignature(signature);
+
+    // Last, so an order that can't be signed leaves the allowance as it is
+    const { token, spender, amount } = prepared.approval;
+    await addAllowance({
+      chainId,
+      account,
+      token: token as Hex,
+      spender: spender as Hex,
+      amount: BigInt(amount),
+    });
 
     const result = await submitSpotOrder({
       url: prepared.submit.url,

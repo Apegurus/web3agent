@@ -1,4 +1,12 @@
-import { type Account, type Hex, createPublicClient, erc20Abi } from "viem";
+import {
+  type Account,
+  BaseError,
+  ExecutionRevertedError,
+  type Hex,
+  createPublicClient,
+  encodeFunctionData,
+  erc20Abi,
+} from "viem";
 import { getChainById } from "../chains/registry.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { UNLIMITED } from "../policy/spend.js";
@@ -37,14 +45,32 @@ async function raiseAllowance({ chainId, account, token, spender, amount }: Allo
     if (receipt.status !== "success") throw new Error(`Approval transaction ${hash} failed`);
   };
 
+  /** Whether the token itself takes this approval. Throws when the node can't say. */
+  const isAccepted = async (value: bigint) => {
+    const data = encodeFunctionData({ ...approval, args: [spender, value] });
+    try {
+      const answer = await publicClient.call({ account: account.address, to: token, data });
+      // USDT and others answer with nothing. Only a clear "false" is a refusal.
+      return !answer.data || BigInt(answer.data) !== 0n;
+    } catch (e: unknown) {
+      const refused =
+        e instanceof BaseError && e.walk((cause) => cause instanceof ExecutionRevertedError);
+      if (refused) return false;
+      throw e;
+    }
+  };
+
   // Some tokens, such as USDT on Ethereum, only change an allowance that is zero.
-  const canRaise = () =>
-    publicClient.simulateContract({ ...approval, args: [spender, total] }).then(
-      () => true,
-      () => false
+  const startsFromZero = allowance > 0n && !(await isAccepted(total));
+  if (startsFromZero) await approve(0n);
+  try {
+    await approve(total);
+  } catch (e: unknown) {
+    if (!startsFromZero) throw e;
+    throw new Error(
+      `${token} only changes an allowance from zero, so the one for ${spender} was set to 0 first. Raising it to ${total} then failed. Swaps and orders that are still open need ${allowance} of it. ${e}`
     );
-  if (allowance > 0n && !(await canRaise())) await approve(0n);
-  await approve(total);
+  }
 }
 
 let lastChange: Promise<void> = Promise.resolve();
@@ -52,6 +78,10 @@ let lastChange: Promise<void> = Promise.resolve();
 /**
  * Lets a contract take this much more of a token. Swaps and orders that aren't filled yet use the
  * same allowance, so the amount is added to it.
+ *
+ * ERC-20 only knows "set the allowance to", so an order that is filled between the reading and the
+ * change leaves its amount allowed. Permit2 and Orbs take tokens only with a signature of the
+ * wallet, so nobody can use that rest without a new swap or order.
  */
 export function addAllowance(request: AllowanceRequest): Promise<void> {
   // One after another: two at once would read the same allowance, and one amount would be lost.
