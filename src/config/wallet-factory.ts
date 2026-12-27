@@ -9,12 +9,32 @@ const RELIABLE_FALLBACK_RPCS: Record<number, string> = {
   56: "https://bsc-dataseed.bnbchain.org",
 };
 
+/**
+ * Connects to a server that the user chose. Its address often contains a key, and viem repeats the
+ * address in its errors, which agents read. So viem only gets to know the name of the server.
+ */
+function connectTo(address: string): HttpTransport {
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  if (!url?.protocol.startsWith("http")) {
+    throw new Error("RPC_URL and RPC_URL_<chain ID> have to start with http:// or https://");
+  }
+
+  const login = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+  const authorization = `Basic ${Buffer.from(login).toString("base64")}`;
+  url.username = "";
+  url.password = "";
+  return http(url.origin, {
+    fetchFn: (_server, init) => fetch(url, init),
+    ...(login === ":" ? {} : { fetchOptions: { headers: { Authorization: authorization } } }),
+  });
+}
+
 export function getTransportForChain(chainId: number, config?: RuntimeConfig): HttpTransport {
   const resolvedConfig = config ?? getConfig();
   const perChainUrl = resolvedConfig.chainRpcUrls[chainId];
-  if (perChainUrl) return http(perChainUrl);
+  if (perChainUrl) return connectTo(perChainUrl);
   if (resolvedConfig.rpcUrl && chainId === resolvedConfig.chainId) {
-    return http(resolvedConfig.rpcUrl);
+    return connectTo(resolvedConfig.rpcUrl);
   }
   const fallback = RELIABLE_FALLBACK_RPCS[chainId];
   if (fallback) return http(fallback);

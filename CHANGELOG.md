@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound LI.FI same-chain fallback approvals and transactions to trusted LI.FI chain metadata, approved wallet, chain, token path, amount, and native value.
 - Authenticated staged resume states and independently verified confirmed transaction facts before advancing prepared operations.
 - `orbs_swap` signs only an Orbs swap in its known form, for the approved token and amount.
+- Errors no longer show the full address of a server from `RPC_URL` or `RPC_URL_<chain ID>`, which can contain a key. Before, agents could see it when a request failed.
 - Updated the dependencies until `pnpm audit --prod` reports no high or critical findings, including `@modelcontextprotocol/sdk` 1.32.3.
 
 ### Fixed
