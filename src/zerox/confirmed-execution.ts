@@ -93,7 +93,8 @@ export function requireValidConfirmedExecution(
   if (integrityHash !== getExecutionIntegrityHash(facts)) {
     throw new Web3AgentError({
       code: "ZEROEX_CONFIRMED_EXECUTION_TAMPERED",
-      message: "Confirmed 0x execution facts no longer match the approved payload",
+      message:
+        "Confirmed 0x execution facts no longer match the approved payload. Request the swap again.",
     });
   }
   if (execution.sellAmount !== fromAmount) {
