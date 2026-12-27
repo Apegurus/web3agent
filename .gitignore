@@ -17,6 +17,7 @@ opencode.json
 .reviews/
 .worktrees/
 docs/superpowers/
+docs/reviews/
 PR*-REVIEW.md
 ASSESSMENT.md
 *_SPEC.md

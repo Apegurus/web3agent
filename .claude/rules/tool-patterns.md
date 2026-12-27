@@ -74,7 +74,7 @@ Never use `srcToken`, `dstToken`, `inAmount`, `fromTokenAddress`, `toTokenAddres
 8. Add SDK function in the appropriate `src/api/` file — use `getRuntime()` + `invokeAndRequireData(runtime, toolName, params)` for tool-backed functions, or wrap `prepareOperation()` for intent flows
 9. Export the function, schemas, and types from `src/index.ts`
 10. Run `pnpm run build` and verify the export appears in `dist/index.d.ts`
-11. Search the monorepo for imports of any function you're removing or renaming
+11. Search this repo and the projects that use web3agent for imports of any function you're removing or renaming
 
 ## Read-Only Tools
 
