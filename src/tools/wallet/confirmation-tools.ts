@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { simulateTransaction } from "../../api/simulation.js";
+import { NO_SPEND } from "../../policy/spend.js";
 import {
   formatToolError,
   formatToolErrorFromUnknown,
@@ -42,7 +43,7 @@ export async function walletSetConfirmation(
       description: "Disable write confirmation — all future writes will execute immediately",
       params: { enabled: false },
       executor: walletSetConfirmationExecutor,
-      riskLevel: "destructive",
+      spend: NO_SPEND,
     });
   } catch (err: unknown) {
     return formatToolError(

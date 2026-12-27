@@ -5,6 +5,7 @@ import { emptyInputSchema } from "../../api/schemas/common.js";
 import { ensureLifiInitialized } from "../../lifi/config.js";
 import { executeLifiRoute } from "../../lifi/route-execution.js";
 import { assertAddress } from "../../operations/validation.js";
+import { tokenSpend } from "../../policy/spend.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
@@ -101,6 +102,7 @@ async function lifiExecuteBridge(params: Record<string, unknown>): Promise<CallT
       account,
     },
     executor: executeBridgeNow,
+    spend: tokenSpend(fromChainId, v.data.fromToken, fromAmount),
   });
 }
 

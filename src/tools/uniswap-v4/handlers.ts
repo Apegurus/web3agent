@@ -1,3 +1,4 @@
+import { zeroAddress } from "viem";
 import {
   uniswapV4CalculatePositionSchema,
   uniswapV4CalculationInputSchema,
@@ -20,6 +21,7 @@ import type {
   UniswapV4LifecycleOperation,
   UniswapV4SimulationInput,
 } from "../../api/types.js";
+import { NO_SPEND, type Spend, UNKNOWN_SPEND } from "../../policy/spend.js";
 import { calculateCurrentPositionAmounts } from "../../uniswap-v4/analysis.js";
 import { calculateUniswapV4 as dispatchUniswapV4Calculation } from "../../uniswap-v4/calculation-dispatch.js";
 import { createUniswapV4ReadClient } from "../../uniswap-v4/client.js";
@@ -160,6 +162,26 @@ export async function uniswapV4BurnPosition(params: Record<string, unknown>) {
   return queueLifecycleWrite(validation.data, "uniswap_v4_burn_position");
 }
 
+function getLifecycleSpend(operation: UniswapV4LifecycleOperation): Spend {
+  if (operation.kind === "mint" || operation.kind === "increase") {
+    const { currency0, currency1 } = operation.poolKey;
+    const [token0, token1] = [currency0, currency1].map((currency) =>
+      currency.kind === "native" ? zeroAddress : currency.address
+    );
+    return {
+      kind: "tokens",
+      chainId: operation.chainId,
+      amounts: [
+        { token: token0, amount: operation.amount0Max },
+        { token: token1, amount: operation.amount1Max },
+      ],
+    };
+  }
+  // Fees can go to any address
+  const paysWallet = operation.recipient?.toLowerCase() === operation.account.toLowerCase();
+  return paysWallet ? NO_SPEND : UNKNOWN_SPEND;
+}
+
 async function queueLifecycleWrite(rawOperation: unknown, toolName: string) {
   const parsed = uniswapV4LifecycleOperationSchema.safeParse(rawOperation);
   if (!parsed.success) {
@@ -178,7 +200,7 @@ async function queueLifecycleWrite(rawOperation: unknown, toolName: string) {
       description: `Execute persisted Uniswap v4 ${operation.kind} plan on chain ${operation.chainId}`,
       executor: executeUniswapV4WritePlan,
       params: { ...plan },
-      riskLevel: "financial",
+      spend: getLifecycleSpend(operation),
       toolName,
     });
   } catch (error: unknown) {

@@ -1,12 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PaymentRequired } from "@x402/fetch";
-import { formatUnits } from "viem";
 import { getChainById } from "../../chains/registry.js";
-import { getConfig } from "../../config/env.js";
-import { resolvePolicy } from "../../policy/config.js";
+import { tokenSpend } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
-import { estimateTokenUsd } from "../../tokens/pricing.js";
-import { lookupTokenByAddress } from "../../tokens/registry.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import {
   formatToolError,
@@ -64,14 +60,6 @@ function getPaymentChainId(payment: X402ApprovedPayment): number {
   return Number(payment.network.split(":")[1]);
 }
 
-function describePayment({ network, asset, amount }: X402ApprovedPayment, chainId: number): string {
-  const token = lookupTokenByAddress(asset, chainId);
-  const price = token
-    ? `${formatUnits(BigInt(amount), token.decimals)} ${token.symbol} (${amount} units of ${asset})`
-    : `${amount} units of token ${asset}`;
-  return `${price} on ${getChainById(chainId)?.name} (${network})`;
-}
-
 async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResult> {
   const v = validateInput(x402FetchSchema, params);
   if (!v.success) return v.error;
@@ -102,24 +90,15 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
       );
     }
 
-    const { asset, amount } = approvedPayment;
+    const { network, asset, amount } = approvedPayment;
     const chainId = getPaymentChainId(approvedPayment);
-    const decimals = lookupTokenByAddress(asset, chainId)?.decimals ?? 18;
-    const quotedUsd = await estimateTokenUsd(asset, chainId, amount, decimals);
-    const policy = resolvePolicy(getConfig());
-    if (quotedUsd !== null && policy.enabled && quotedUsd > policy.maxX402PaymentUsd) {
-      return formatToolError(
-        "POLICY_DENIED",
-        `x402 quoted payment $${quotedUsd.toFixed(2)} exceeds x402 limit of $${policy.maxX402PaymentUsd.toFixed(2)}`
-      );
-    }
-
-    return executeWrite({
+    return await executeWrite({
       toolName: "x402_fetch",
-      description: `Pay ${describePayment(approvedPayment, chainId)} to access ${url}`,
+      // An encoded URL can't pass for a part of the sentence
+      description: `Pay ${amount} units of ${asset} on ${network} to access ${new URL(url).href}`,
       params: toExecutorParams(x402FetchExecutorSchema.parse({ ...v.data, approvedPayment })),
       executor: executeFetchNow,
-      riskLevel: "financial",
+      spend: tokenSpend(chainId, asset, amount),
     });
   } catch (e: unknown) {
     return formatToolErrorFromUnknown("X402_FETCH_ERROR", e);

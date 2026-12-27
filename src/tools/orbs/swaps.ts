@@ -10,6 +10,7 @@ import {
   prepareSwap,
   submitSwap,
 } from "../../orbs/liquidity-hub.js";
+import { tokenSpend } from "../../policy/spend.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { executeWrite } from "../../utils/write.js";
 import { getActiveAccount } from "../../wallet/persistence.js";
@@ -167,7 +168,8 @@ export async function orbsSwap(params: Record<string, unknown>): Promise<CallToo
   return executeWrite({
     toolName: "orbs_swap",
     description: `Orbs Liquidity Hub swap: ${fromAmount} of ${fromToken} → ${toToken} on chain ${chainId}`,
-    params: { ...v.data } as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeOrbsSwapNow,
+    spend: tokenSpend(chainId, fromToken, fromAmount),
   });
 }

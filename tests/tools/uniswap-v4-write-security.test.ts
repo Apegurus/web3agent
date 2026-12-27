@@ -9,6 +9,9 @@ const wallet = vi.hoisted(() => ({
 }));
 const reconciliation = vi.hoisted(() => ({ reconcile: vi.fn() }));
 
+vi.mock("../../src/config/env.js", () => ({
+  getConfig: vi.fn(() => ({ chainId: 4663 })),
+}));
 vi.mock("../../src/utils/atomic-write.js", () => ({
   atomicWriteJson: vi.fn().mockResolvedValue(undefined),
 }));
@@ -48,6 +51,7 @@ vi.mock("../../src/uniswap-v4/reconcile-confirmed.js", () => ({
   reconcileUniswapV4ConfirmedReceipt: (...args: unknown[]) => reconciliation.reconcile(...args),
 }));
 
+import { NO_SPEND } from "../../src/policy/spend.js";
 import { getUniswapV4ToolDefinitions } from "../../src/tools/uniswap-v4/index.js";
 import { executeUniswapV4WritePlan } from "../../src/tools/uniswap-v4/write-executor.js";
 import { assertUniswapV4WriteTargets } from "../../src/tools/uniswap-v4/write-plan-integrity.js";
@@ -97,7 +101,7 @@ describe("Uniswap v4 write security boundaries", () => {
       description: "Burn Uniswap v4 position",
       executor: executeUniswapV4WritePlan,
       params: createWriteSecurityPlan("burn"),
-      riskLevel: "financial",
+      spend: NO_SPEND,
       toolName: "uniswap_v4_burn_position",
     });
     const id = json(queued).id;
@@ -118,7 +122,7 @@ describe("Uniswap v4 write security boundaries", () => {
       description: "Burn Uniswap v4 position",
       executor: executeUniswapV4WritePlan,
       params: createWriteSecurityPlan("burn"),
-      riskLevel: "financial",
+      spend: NO_SPEND,
       toolName: "uniswap_v4_burn_position",
     });
     const id = json(queued).id;
@@ -143,7 +147,7 @@ describe("Uniswap v4 write security boundaries", () => {
       description: "Burn Uniswap v4 position",
       executor: executeUniswapV4WritePlan,
       params: createWriteSecurityPlan("burn"),
-      riskLevel: "financial",
+      spend: NO_SPEND,
       toolName: "uniswap_v4_burn_position",
     });
 
@@ -220,7 +224,7 @@ describe("Uniswap v4 write security boundaries", () => {
       description: "Mint Uniswap v4 position",
       executor: executeUniswapV4WritePlan,
       params: createWriteSecurityPlan("mint", true),
-      riskLevel: "safe",
+      spend: NO_SPEND,
       toolName: "uniswap_v4_mint_position",
     });
     const id = json(queued).id;

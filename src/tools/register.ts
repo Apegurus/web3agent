@@ -161,7 +161,7 @@ export function getTransactionToolDefinitions(): ToolDefinition[] {
       name: "transaction_confirm",
       category: "transaction",
       description:
-        "Confirm a pending operation by ID. Returns the operation details so the caller can execute it.",
+        "Execute a pending operation by ID and return its result. Show the user its summary first.",
       inputSchema: zodToJsonSchema(transactionConfirmSchema) as Record<string, unknown>,
       handler: (params) => transactionConfirm(params),
       annotations: { destructiveHint: true },

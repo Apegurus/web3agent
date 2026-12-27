@@ -95,7 +95,7 @@ export class ConfirmationQueueManager {
     params: Record<string, unknown>,
     executor: OperationExecutor,
     walletAddress?: string,
-    riskLevel?: PendingOperation["riskLevel"]
+    spend: PendingOperation["spend"] = { kind: "unknown" }
   ): { queued: boolean; id: string | null; summary: string } {
     if (!this.enabled) {
       return {
@@ -115,7 +115,7 @@ export class ConfirmationQueueManager {
       createdAt: new Date(),
       ttlMs: this.ttlMs,
       walletAddress,
-      riskLevel,
+      spend,
     };
 
     this.queue.set(id, operation);

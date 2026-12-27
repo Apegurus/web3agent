@@ -13,6 +13,7 @@ import {
 import { prepareSpotOrder } from "../../orbs/spot-prepare.js";
 import { type TwapToSpotParamsResult, twapParamsToSpotParams } from "../../orbs/twap-compat.js";
 import { listOrders } from "../../orbs/twap.js";
+import { NO_SPEND, tokenSpend } from "../../policy/spend.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { splitSignature } from "../../utils/signature.js";
 import { validateInput } from "../../utils/validation.js";
@@ -198,18 +199,20 @@ export async function executeSpotOrderNow(
 export async function orbsPlaceOrder(params: Record<string, unknown>): Promise<CallToolResult> {
   const v = validateInput(orbsPlaceOrderSchema, params);
   if (!v.success) return v.error;
-  const { fromToken, toToken, fromAmount } = v.data;
+  const { fromToken, toToken, fromAmount, fromMaxAmount } = v.data;
   const chainId = resolveToolChainId(v.data.chainId);
 
   if (!isSpotSupported(chainId)) {
     return formatToolError("CHAIN_NOT_SUPPORTED", getSpotError(chainId));
   }
 
+  const total = fromMaxAmount ? `, up to ${fromMaxAmount} in total` : "";
   return executeWrite({
     toolName: "orbs_place_order",
-    description: `Spot order: ${fromAmount} of ${fromToken} → ${toToken} on chain ${chainId}`,
-    params: { ...v.data } as Record<string, unknown>,
+    description: `Spot order: ${fromAmount} of ${fromToken} → ${toToken}${total} on chain ${chainId}`,
+    params: { ...v.data, chainId },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, fromToken, fromMaxAmount ?? fromAmount),
   });
 }
 
@@ -347,8 +350,9 @@ export async function orbsCancelOrder(params: Record<string, unknown>): Promise<
   return executeWrite({
     toolName: "orbs_cancel_order",
     description: `Cancel Spot order ${v.data.digest} on chain ${chainId}`,
-    params: { ...v.data } as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeSpotCancelNow,
+    spend: NO_SPEND,
   });
 }
 
@@ -379,8 +383,9 @@ export async function orbsPlaceTwap(params: Record<string, unknown>): Promise<Ca
       toToken: v.data.toToken,
       chainId,
       ...spotParams,
-    } as Record<string, unknown>,
+    },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, v.data.fromToken, v.data.fromAmount),
   });
 }
 
@@ -403,7 +408,8 @@ export async function orbsPlaceLimit(params: Record<string, unknown>): Promise<C
       toToken: v.data.toToken,
       chainId,
       ...spotParams,
-    } as Record<string, unknown>,
+    },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, v.data.fromToken, v.data.fromAmount),
   });
 }

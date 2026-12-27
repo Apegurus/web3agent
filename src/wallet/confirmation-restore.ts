@@ -72,7 +72,7 @@ export async function restorePendingOperations(
       createdAt,
       ttlMs: serialized.ttlMs,
       walletAddress: serialized.walletAddress,
-      riskLevel: serialized.riskLevel,
+      spend: serialized.spend,
     });
   }
 

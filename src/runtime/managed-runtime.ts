@@ -6,21 +6,7 @@ import { ExplorerRouter } from "../api/explorer/router.js";
 import { getCcxtRuntimeState } from "../ccxt/runtime-state.js";
 import { ValidationError, parseEnv, setConfig, withConfig } from "../config/env.js";
 import { createDefaultHealthStatus } from "../config/health.js";
-import {
-  getCachedBalanceUsd,
-  refreshBalanceUsd,
-  resetBalanceCache,
-} from "../policy/balance-cache.js";
-import { resolvePolicy } from "../policy/config.js";
-import { evaluatePolicy } from "../policy/engine.js";
-import { extractEstimatedUsd } from "../policy/extract-usd.js";
-import {
-  commitReservation,
-  loadSpendLog,
-  recordSpend,
-  releaseReservation,
-  reserveSpend,
-} from "../policy/spend-tracker.js";
+import { loadSpendLog } from "../policy/spend-tracker.js";
 import type { RiskLevel } from "../policy/types.js";
 import {
   getAcpToolDefinitions as getAcpVirtualsToolDefinitions,
@@ -163,13 +149,6 @@ async function bootstrapCoreState(config: RuntimeConfig): Promise<number> {
   registerZeroExExecutors();
   await loadSpendLog();
 
-  const wallet = getWalletState();
-  if (wallet.address) {
-    refreshBalanceUsd(wallet.address, wallet.chainId).catch((e: unknown) => {
-      process.stderr.write(`[web3agent] Initial balance refresh failed: ${e}\n`);
-    });
-  }
-
   return confirmationQueue.loadQueue();
 }
 
@@ -292,13 +271,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
           `[web3agent] Wallet changed — flushed ${flushed} pending operation(s) from confirmation queue\n`
         );
       }
-      resetBalanceCache();
-      const wallet = getWalletState();
-      if (wallet.address) {
-        refreshBalanceUsd(wallet.address, wallet.chainId).catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to refresh wallet balance: ${e}\n`);
-        });
-      }
     };
     walletEvents.on("wallet-changed", this.walletChangeHandler);
   }
@@ -355,79 +327,10 @@ export class ManagedRuntime implements Web3AgentRuntime {
       );
     }
 
-    const isFinancial = resolvedRiskLevel === "financial";
-    const rawEstimatedUsd = isFinancial ? await extractEstimatedUsd(args) : null;
-    let reservationId: number | null = null;
-    let spendWalletAddress: string | undefined;
-
-    if (isFinancial) {
-      const wallet = getWalletState();
-      const requiresWalletBalance = name !== "ccxt_private_write";
-      spendWalletAddress = requiresWalletBalance ? wallet.address : undefined;
-      const policyChainId =
-        typeof args.chainId === "number" ? (args.chainId as number) : wallet.chainId;
-      let walletBalanceUsd: number | null = null;
-      if (requiresWalletBalance && rawEstimatedUsd !== 0) {
-        walletBalanceUsd = getCachedBalanceUsd(wallet.address, policyChainId);
-        if (walletBalanceUsd === null && wallet.address) {
-          walletBalanceUsd = await refreshBalanceUsd(wallet.address, policyChainId);
-        }
-      }
-
-      if (rawEstimatedUsd !== null && rawEstimatedUsd > 0) {
-        reservationId = reserveSpend(name, rawEstimatedUsd, spendWalletAddress);
-      }
-
-      const decision = evaluatePolicy(resolvePolicy(this.config), {
-        toolName: name,
-        riskLevel: resolvedRiskLevel,
-        estimatedUsd: rawEstimatedUsd,
-        walletBalanceUsd,
-        requiresWalletBalance,
-      });
-
-      if (decision.action === "deny") {
-        if (reservationId !== null) releaseReservation(reservationId);
-        return formatToolError("POLICY_DENIED", decision.message, {
-          reasonCode: decision.reasonCode,
-          currentSpend: decision.currentSpend,
-          limits: {
-            maxSingleTransactionUsd: decision.appliedPolicy.maxSingleTransactionUsd,
-            maxHourlyUsd: decision.appliedPolicy.maxHourlyUsd,
-            maxDailyUsd: decision.appliedPolicy.maxDailyUsd,
-          },
-        });
-      }
-    }
-
     try {
       const result = await withConfig(this.config, () => tool.handler(args));
-      const normalized = normalizeCallToolResult(result);
-
-      if (isFinancial && !normalized.isError) {
-        const payload = getToolResultPayload(normalized);
-        const isPendingConfirmation =
-          payload !== null &&
-          typeof payload === "object" &&
-          "status" in payload &&
-          payload.status === "pending_confirmation";
-
-        if (!isPendingConfirmation) {
-          if (reservationId !== null) {
-            commitReservation(reservationId);
-          } else if (rawEstimatedUsd !== null && rawEstimatedUsd > 0) {
-            recordSpend(name, rawEstimatedUsd, spendWalletAddress);
-          }
-        } else if (reservationId !== null) {
-          releaseReservation(reservationId);
-        }
-      } else if (reservationId !== null) {
-        releaseReservation(reservationId);
-      }
-
-      return normalized;
+      return normalizeCallToolResult(result);
     } catch (e: unknown) {
-      if (reservationId !== null) releaseReservation(reservationId);
       return formatToolError("TOOL_INVOCATION_FAILED", e instanceof Error ? e.message : String(e));
     }
   }

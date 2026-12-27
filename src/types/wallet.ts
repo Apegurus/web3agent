@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { RiskLevel } from "../policy/types.js";
+import type { Spend } from "../policy/spend.js";
 
 export type WalletMode = "private-key" | "mnemonic" | "read-only";
 
@@ -22,7 +22,8 @@ export interface PendingOperation {
   createdAt: Date;
   ttlMs: number;
   walletAddress?: string;
-  riskLevel?: RiskLevel;
+  /** What the operation takes out of the wallet or the exchange account. */
+  spend: Spend;
 }
 
 export interface ConfirmationQueue {

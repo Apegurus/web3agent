@@ -46,7 +46,7 @@ export interface TreasuryPolicy {
   maxHourlyUsd: number;
   /** Maximum cumulative USD spend per rolling 24 hours */
   maxDailyUsd: number;
-  /** Minimum USD reserve — block if wallet balance would drop below this */
+  /** What must stay in the wallet in the chain's own coin when some of it is spent */
   minReserveUsd: number;
   /** Maximum USD value for a single x402 HTTP payment */
   maxX402PaymentUsd: number;
@@ -60,8 +60,6 @@ export interface PolicyDecision {
   reasonCode: string;
   /** Human-readable explanation */
   message: string;
-  /** The risk level of the evaluated tool */
-  riskLevel: RiskLevel;
   /** The tool name that was evaluated */
   toolName: string;
   /** Current spend window at time of evaluation */

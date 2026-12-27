@@ -6,6 +6,7 @@ const mockState = vi.hoisted(() => ({
   invokeCcxtPublicCall: vi.fn(),
   invokeCcxtPrivateRead: vi.fn(),
   invokeCcxtPrivateWrite: vi.fn(),
+  getCcxtSpend: vi.fn(),
 }));
 
 const mockRegistry = vi.hoisted(() => ({
@@ -56,13 +57,16 @@ vi.mock("../../../src/ccxt/runtime-state.js", () => ({
   }),
 }));
 
-vi.mock("../../../src/wallet/confirmation.js", () => ({
-  confirmationQueue: {
-    enabled: false,
-    enqueue: vi.fn(() => ({ queued: false, id: null, summary: "bypassed" })),
-  },
-  registerExecutor: vi.fn(),
+vi.mock("../../../src/config/env.js", () => ({ getConfig: () => ({ chainId: 1 }) }));
+vi.mock("../../../src/tokens/pricing.js", () => ({
+  getAssetPriceUsd: async () => 1,
+  isNativeToken: () => false,
 }));
+vi.mock("../../../src/wallet/persistence.js", () => ({
+  getWalletState: () => ({ mode: "read-only", chainId: 1 }),
+}));
+vi.mock("../../../src/wallet/audit.js", () => ({ appendAuditLog: async () => undefined }));
+vi.mock("../../../src/utils/atomic-write.js", () => ({ atomicWriteJson: async () => undefined }));
 
 vi.mock("../../../src/ccxt/accounts.js", () => ({
   listAccountSummaries: (...args: unknown[]) => mockState.listAccountSummaries(...args),
@@ -86,13 +90,23 @@ vi.mock("../../../src/ccxt/capabilities.js", async () => {
   };
 });
 
-vi.mock("../../../src/ccxt/invoke.js", () => ({
+vi.mock("../../../src/ccxt/spend.js", () => ({
+  getCcxtSpend: (...args: unknown[]) => mockState.getCcxtSpend(...args),
+}));
+
+vi.mock("../../../src/ccxt/invoke.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/ccxt/invoke.js")>()),
   invokeCcxtPublicCall: (...args: unknown[]) => mockState.invokeCcxtPublicCall(...args),
   invokeCcxtPrivateRead: (...args: unknown[]) => mockState.invokeCcxtPrivateRead(...args),
   invokeCcxtPrivateWrite: (...args: unknown[]) => mockState.invokeCcxtPrivateWrite(...args),
 }));
 
+import type { CcxtPrivateWriteInput } from "../../../src/api/types.js";
+import { getSpendWindow, resetSpendRecords } from "../../../src/policy/spend-tracker.js";
+import { UNKNOWN_SPEND } from "../../../src/policy/spend.js";
 import { getCcxtToolDefinitions } from "../../../src/tools/ccxt/index.js";
+import { transactionConfirm } from "../../../src/tools/wallet/transaction-confirm.js";
+import { confirmationQueue } from "../../../src/wallet/confirmation.js";
 
 function getFirstTextContent(result: {
   content?: Array<{ type: string; text?: string }>;
@@ -283,234 +297,101 @@ describe("ccxt tool definitions", () => {
       expect.anything()
     );
   });
+});
 
-  it("returns pending_confirmation when confirmation queue accepts the operation", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    vi.mocked(mockQueue.enqueue).mockReturnValueOnce({
-      queued: true,
-      id: "test-pending-id",
-      summary: "CCXT createOrder on account binance_main",
-    });
+describe("ccxt_private_write", () => {
+  const usdt = (amount: number) => ({ kind: "asset", asset: "USDT", amount });
+  const order: CcxtPrivateWriteInput = {
+    account: "binance_main",
+    method: "createOrder",
+    args: ["BTC/USDT", "limit", "sell", 0.001, 50000],
+    params: { reduceOnly: true },
+  };
 
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
+  async function write(input: object) {
+    const tool = getCcxtToolDefinitions().find(({ name }) => name === "ccxt_private_write");
     if (!tool) throw new Error("Missing ccxt_private_write tool");
+    const { structuredContent } = (await tool.handler({ ...input })) as {
+      structuredContent?: { data?: Record<string, unknown>; error?: Record<string, unknown> };
+    };
+    return structuredContent;
+  }
 
-    const result = await tool.handler({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-    });
-
-    expect(result.isError).toBe(false);
-    expect(mockQueue.enqueue).toHaveBeenCalledWith(
-      "ccxt_private_write",
-      "CCXT createOrder on account binance_main",
-      {
-        account: "binance_main",
-        method: "createOrder",
-        args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-        estimatedUsd: 50,
-      },
-      expect.any(Function),
-      undefined,
-      "financial"
-    );
-    const text = getFirstTextContent(result);
-    expect(text).toContain("pending_confirmation");
-    expect(text).toContain("test-pending-id");
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSpendRecords();
+    confirmationQueue.flushAll();
+    confirmationQueue.enabled = true;
+    mockRegistry.insecurePermissions = false;
+    mockState.getCcxtSpend.mockResolvedValue(usdt(50));
+    mockState.invokeCcxtPrivateWrite.mockResolvedValue({ result: { id: "order-1" } });
   });
 
-  it("executes private write directly when confirmations are bypassed", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    const result = await tool.handler({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-    });
-
-    expect(result.isError).toBe(false);
-    expect(mockQueue.enqueue).toHaveBeenCalledWith(
-      "ccxt_private_write",
-      "CCXT createOrder on account binance_main",
-      {
-        account: "binance_main",
-        method: "createOrder",
-        args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-        estimatedUsd: 50,
-      },
-      expect.any(Function),
-      undefined,
-      "financial"
+  it("asks with every detail of the order, then runs it with every setting", async () => {
+    const queued = await write(order);
+    expect(queued?.data).toMatchObject({ status: "pending_confirmation", estimatedUsd: 50 });
+    expect(queued?.data?.summary).toContain(
+      'CCXT createOrder on account binance_main with ["BTC/USDT","limit","sell",0.001,50000,{"reduceOnly":true}] (50 USDT, about $50.00)'
     );
-    expect(mockState.invokeCcxtPrivateWrite).toHaveBeenCalledWith(
-      {
-        account: "binance_main",
-        method: "createOrder",
-        args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-      },
-      expect.anything()
-    );
+    expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
+
+    const result = await transactionConfirm({ id: queued?.data?.id });
+    expect(getFirstTextContent(result)).toContain("order-1");
+    expect(mockState.invokeCcxtPrivateWrite.mock.calls).toEqual([[order, expect.anything()]]);
+    expect(getSpendWindow().dailyUsd).toBe(50);
   });
 
-  it("enqueues restorable private write params for restart durability", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    vi.mocked(mockQueue.enqueue).mockReturnValueOnce({
-      queued: true,
-      id: "test-pending-id",
-      summary: "CCXT createOrder on account binance_main",
-    });
-
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    await tool.handler({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-    });
-
-    const enqueueCall = vi.mocked(mockQueue.enqueue).mock.calls.at(-1);
-    expect(enqueueCall).toBeDefined();
-    expect(enqueueCall?.[2]).toEqual({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-      estimatedUsd: 50,
-    });
-    expect(enqueueCall?.[5]).toBe("financial");
+  it("runs an order at once when approvals are off", async () => {
+    confirmationQueue.enabled = false;
+    expect((await write(order))?.data).toEqual({ result: { id: "order-1" } });
+    expect(mockState.invokeCcxtPrivateWrite.mock.calls).toEqual([[order, expect.anything()]]);
+    expect(getSpendWindow().dailyUsd).toBe(50);
   });
 
-  it("omits estimatedUsd from enqueued params for market orders (price unknown)", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    vi.mocked(mockQueue.enqueue).mockReturnValueOnce({
-      queued: true,
-      id: "test-market-id",
-      summary: "CCXT createOrder on account binance_main",
-    });
-
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    await tool.handler({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "market", "buy", 0.001],
-    });
-
-    const enqueueCall = vi.mocked(mockQueue.enqueue).mock.calls.at(-1);
-    expect(enqueueCall?.[2]).toEqual({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "market", "buy", 0.001],
-    });
-    expect(enqueueCall?.[2]).not.toHaveProperty("estimatedUsd");
-  });
-
-  it("refuses withdraw when confirmations are disabled", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    const result = await tool.handler({
-      account: "binance_main",
-      method: "withdraw",
-      args: ["USDT", 1, "0xabc"],
-    });
-
-    expect(result.isError).toBe(true);
-    expect(getFirstTextContent(result)).toContain(
-      "Method 'withdraw' requires confirmation to be enabled"
-    );
-    expect(mockQueue.enqueue).not.toHaveBeenCalled();
+  it.each([true, false])("keeps an order over the limit away (approvals: %s)", async (enabled) => {
+    confirmationQueue.enabled = enabled;
+    mockState.getCcxtSpend.mockResolvedValue(usdt(500));
+    expect((await write(order))?.error).toMatchObject({ code: "POLICY_DENIED" });
+    expect(confirmationQueue.list()).toEqual([]);
     expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
   });
 
-  it("refuses implicit transfer endpoint when confirmations are disabled", async () => {
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
+  it("asks for an order of unknown value, and refuses it when approvals are off", async () => {
+    mockState.getCcxtSpend.mockResolvedValue(UNKNOWN_SPEND);
+    const queued = await write(order);
+    expect(queued?.data).toMatchObject({ status: "pending_confirmation", estimatedUsd: null });
+    expect(queued?.data?.summary).toContain("(value unknown)");
 
-    const result = await tool.handler({
-      account: "binance_main",
-      method: "sapiPrivatePostAssetTransfer",
-      args: [{ asset: "USDT", amount: "100" }],
-    });
-
-    expect(result.isError).toBe(true);
-    expect(getFirstTextContent(result)).toContain("requires confirmation to be enabled");
+    confirmationQueue.enabled = false;
+    expect((await write(order))?.error).toMatchObject({ code: "POLICY_DENIED" });
+    expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
   });
 
-  it("enqueues cancelOrder with destructive riskLevel (not financial)", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    vi.mocked(mockQueue.enqueue).mockReturnValueOnce({
-      queued: true,
-      id: "cancel-pending-id",
-      summary: "CCXT cancelOrder on account binance_main",
-    });
+  it.each([
+    { method: "withdraw", args: ["USDT", 1, "0xabc"] },
+    { method: "sapiPrivatePostAssetTransfer", args: [{ asset: "USDT", amount: "100" }] },
+  ])("refuses $method without approvals or with a readable config file", async (input) => {
+    confirmationQueue.enabled = false;
+    expect((await write({ account: "binance_main", ...input }))?.error?.message).toContain(
+      `Method '${input.method}' requires confirmation to be enabled`
+    );
 
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    await tool.handler({
-      account: "binance_main",
-      method: "cancelOrder",
-      args: ["order-id-123", "BTC/USDT"],
-    });
-
-    const enqueueCall = vi.mocked(mockQueue.enqueue).mock.calls.at(-1);
-    expect(enqueueCall).toBeDefined();
-    // 6th arg to enqueue() is riskLevel
-    expect(enqueueCall?.[5]).toBe("destructive");
-  });
-
-  it("enqueues createOrder with financial riskLevel", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    vi.mocked(mockQueue.enqueue).mockReturnValueOnce({
-      queued: true,
-      id: "create-pending-id",
-      summary: "CCXT createOrder on account binance_main",
-    });
-
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    await tool.handler({
-      account: "binance_main",
-      method: "createOrder",
-      args: ["BTC/USDT", "limit", "buy", 0.001, 50000],
-    });
-
-    const enqueueCall = vi.mocked(mockQueue.enqueue).mock.calls.at(-1);
-    expect(enqueueCall?.[5]).toBe("financial");
-  });
-
-  it("rejects withdraw when config permissions are insecure", async () => {
-    const { confirmationQueue: mockQueue } = await import("../../../src/wallet/confirmation.js");
-    Object.defineProperty(mockQueue, "enabled", {
-      value: true,
-      writable: true,
-      configurable: true,
-    });
+    confirmationQueue.enabled = true;
     mockRegistry.insecurePermissions = true;
-
-    const tool = getCcxtToolDefinitions().find((entry) => entry.name === "ccxt_private_write");
-    if (!tool) throw new Error("Missing ccxt_private_write tool");
-
-    const result = await tool.handler({
-      account: "binance_main",
-      method: "withdraw",
-      args: ["USDT", 100, "0xaddr"],
-    });
-
-    expect(result.isError).toBe(true);
-    expect(getFirstTextContent(result)).toContain("insecure permissions");
+    expect((await write({ account: "binance_main", ...input }))?.error?.message).toContain(
+      "insecure permissions"
+    );
+    expect(confirmationQueue.list()).toEqual([]);
     expect(mockState.invokeCcxtPrivateWrite).not.toHaveBeenCalled();
-    Object.defineProperty(mockQueue, "enabled", {
-      value: false,
-      writable: true,
-      configurable: true,
-    });
+  });
+
+  it("refuses methods that aren't private writes", async () => {
+    expect((await write({ account: "binance_main", method: "fetchBalance" }))?.error).toMatchObject(
+      {
+        message: "Method fetchBalance is not allowed for ccxt_private_write",
+      }
+    );
+    expect(mockState.getCcxtSpend).not.toHaveBeenCalled();
+    expect(confirmationQueue.list()).toEqual([]);
   });
 });

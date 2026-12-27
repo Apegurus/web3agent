@@ -1,16 +1,41 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  commitReservation,
   getRecentRecords,
   getSpendWindow,
-  recordSpend,
+  releaseReservation,
+  reserveSpend,
   resetSpendRecords,
 } from "../../src/policy/spend-tracker.js";
+
+function recordSpend(...spend: Parameters<typeof reserveSpend>) {
+  commitReservation(reserveSpend(...spend));
+}
 
 beforeEach(() => {
   resetSpendRecords();
 });
 
-describe("recordSpend", () => {
+describe("reserveSpend", () => {
+  it("counts a reservation until it is released", () => {
+    const id = reserveSpend("transfer_token", 50);
+    expect(getSpendWindow()).toMatchObject({ hourlyUsd: 50, dailyUsd: 50, hourlyCount: 1 });
+    expect(getRecentRecords()).toEqual([]);
+
+    releaseReservation(id);
+    expect(getSpendWindow()).toMatchObject({ hourlyUsd: 0, dailyUsd: 0, hourlyCount: 0 });
+  });
+
+  it("counts a committed reservation once", () => {
+    const id = reserveSpend("transfer_token", 50);
+    commitReservation(id);
+    commitReservation(id);
+    releaseReservation(id);
+    expect(getSpendWindow()).toMatchObject({ hourlyUsd: 50, hourlyCount: 1 });
+  });
+});
+
+describe("commitReservation", () => {
   it("adds a record to the spend window", () => {
     recordSpend("transfer_token", 50);
     const window = getSpendWindow();

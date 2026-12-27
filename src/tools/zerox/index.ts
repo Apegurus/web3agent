@@ -3,6 +3,7 @@ import { Web3AgentError } from "../../api/errors.js";
 import { getConfig } from "../../config/env.js";
 import { prepareLifiRoute } from "../../lifi/route-execution.js";
 import { assertAddress } from "../../operations/validation.js";
+import { tokenSpend } from "../../policy/spend.js";
 import { formatToolErrorFromUnknown, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
@@ -101,6 +102,7 @@ export async function zeroExSwap(params: Record<string, unknown>) {
       })
     );
   const taker = assertAddress(getWalletState().address ?? zeroAddress, "taker");
+  const spend = tokenSpend(chainId, validation.data.fromToken, validation.data.fromAmount);
   try {
     const quote = await getZeroExQuote(getZeroExQuoteInput(validation.data, chainId, taker));
     const execution = await prepareZeroExExecution(
@@ -114,7 +116,7 @@ export async function zeroExSwap(params: Record<string, unknown>) {
       description: `0x swap: ${validation.data.fromAmount} of ${validation.data.fromToken} → ${validation.data.toToken} on chain ${chainId}`,
       params: { ...validation.data, execution },
       executor: executeZeroExSwapNow,
-      riskLevel: "financial",
+      spend,
     });
   } catch (error: unknown) {
     const classification = classifyZeroExError(error);
@@ -145,7 +147,7 @@ export async function zeroExSwap(params: Record<string, unknown>) {
         description: `LI.FI fallback: ${validation.data.fromAmount} of ${validation.data.fromToken} → ${validation.data.toToken} on chain ${chainId}`,
         params: fallback,
         executor: executeZeroExLifiFallbackNow,
-        riskLevel: "financial",
+        spend,
       });
     } catch (fallbackError: unknown) {
       return formatToolErrorFromUnknown("ZEROEX_LIFI_FALLBACK_ERROR", fallbackError);

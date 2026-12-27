@@ -15,7 +15,7 @@ interface RuntimeBridge {
 export const SERVER_INSTRUCTIONS = [
   "web3agent is a unified Web3 MCP proxy server.",
   "Token resolution: ALWAYS call resolve_token before swaps/bridges to get the correct contract address.",
-  "Write operations: By default, writes (swaps, bridges, transfers) are queued. Call transaction_confirm(id) to execute, transaction_deny(id) to discard.",
+  "Write operations: By default, writes (swaps, bridges, transfers) are queued. Show the user the summary, which has the amount and its dollar value. Then call transaction_confirm(id) to execute, or transaction_deny(id) to discard.",
   "Wallet: Call wallet_get_active to check whether a wallet is active. Never ask for a private key or mnemonic in the chat. Users set up a wallet in their terminal with `npx web3agent wallet`.",
   "Browser wallet flows: Use the *_prepare_* intent tools plus transaction_simulate to prepare and inspect externally signed transactions. Generic MCP hosts cannot trigger browser wallet signing prompts themselves.",
   "Chain selection: Most tools accept an optional chainId parameter. Default chain is Base (8453).",

@@ -242,6 +242,7 @@ import {
   limitIntentSchema,
   newsEntrySchema,
   orderBookResultSchema,
+  pendingConfirmationResultSchema,
   preparedOperationSchema,
   protocolInfoResultSchema,
   protocolTvlResultSchema,
@@ -486,11 +487,7 @@ export interface ServerStatusResult {
   toolCount: number;
 }
 
-export interface PendingConfirmationResult {
-  status: "pending_confirmation";
-  id: string;
-  summary: string;
-}
+export type PendingConfirmationResult = z.infer<typeof pendingConfirmationResultSchema>;
 
 export type CcxtPrivateWriteResult = PendingConfirmationResult | CcxtInvocationResult;
 

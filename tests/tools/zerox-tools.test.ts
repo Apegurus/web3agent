@@ -41,6 +41,14 @@ vi.mock("../../src/lifi/route-execution.js", () => ({
   prepareLifiRoute: mocks.prepareLifiRoute,
   executePreparedLifiRoute: mocks.executePreparedLifiRoute,
 }));
+vi.mock("../../src/evm/services.js", () => ({
+  getPublicClientCached: vi.fn(),
+  getTokenMetadata: async () => ({ symbol: "TKN", decimals: 6 }),
+}));
+vi.mock("../../src/tokens/pricing.js", () => ({
+  isNativeToken: () => false,
+  getTokenPriceUsd: async () => null,
+}));
 vi.mock("viem", async (importOriginal) => {
   const viem = await importOriginal<typeof import("viem")>();
   return { ...viem, createPublicClient: mocks.createPublicClient };
@@ -55,6 +63,12 @@ const params = {
   fromToken: "0x1111111111111111111111111111111111111111",
   toToken: "0x2222222222222222222222222222222222222222",
   fromAmount: "1000000",
+};
+
+const spend = {
+  kind: "tokens",
+  chainId: 4663,
+  amounts: [{ token: params.fromToken, amount: params.fromAmount }],
 };
 
 const allowanceHolder = "0x0000000000001fF3684f28c67538d4D072C22734";
@@ -178,7 +192,12 @@ describe("Robinhood native 0x tools", () => {
     // Then: the queue receives the exact quote facts and no wallet send occurs
     expect(data).toEqual({
       ok: true,
-      data: { status: "pending_confirmation", id: "queued-0x", summary: "queued" },
+      data: {
+        status: "pending_confirmation",
+        id: "queued-0x",
+        summary: "queued",
+        estimatedUsd: null,
+      },
     });
     expect(mocks.enqueue).toHaveBeenCalledWith(
       "zeroex_swap",
@@ -201,7 +220,7 @@ describe("Robinhood native 0x tools", () => {
       }),
       executeZeroExSwapNow,
       "0x3333333333333333333333333333333333333333",
-      "financial"
+      spend
     );
     expect(mocks.getZeroExQuote).toHaveBeenCalledTimes(1);
     expect(mocks.sendTransaction).not.toHaveBeenCalled();
@@ -365,7 +384,12 @@ describe("Robinhood native 0x tools", () => {
     // Then: route preparation occurs before queueing and only the exact route is persisted
     expect(result.structuredContent).toEqual({
       ok: true,
-      data: { status: "pending_confirmation", id: "queued-0x", summary: "queued" },
+      data: {
+        status: "pending_confirmation",
+        id: "queued-0x",
+        summary: "queued",
+        estimatedUsd: null,
+      },
     });
     expect(mocks.prepareLifiRoute).toHaveBeenCalledWith({
       account: "0x3333333333333333333333333333333333333333",
@@ -381,7 +405,7 @@ describe("Robinhood native 0x tools", () => {
       expect.objectContaining({ preparedRoute: preparedLifiRoute, fallbackReason: "no-route" }),
       expect.any(Function),
       "0x3333333333333333333333333333333333333333",
-      "financial"
+      spend
     );
     expect(mocks.executeLifiRoute).not.toHaveBeenCalled();
     expect(mocks.executePreparedLifiRoute).not.toHaveBeenCalled();

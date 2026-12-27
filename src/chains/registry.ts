@@ -16,6 +16,10 @@ export function getChainById(id: number): Chain | undefined {
   return CHAINS_BY_ID.get(id);
 }
 
+export function getChainName(id: number): string {
+  return getChainById(id)?.name ?? `chain ${id}`;
+}
+
 export function getRequiredChain(chainId: number): Chain {
   const chain = getChainById(chainId);
   if (!chain) throw new Error(`Unsupported chain ID: ${chainId}`);

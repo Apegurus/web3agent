@@ -103,14 +103,8 @@ export function isHighRiskCcxtMethod(method: string): boolean {
 }
 
 /**
- * Risk classification for a CCXT private write method.
- *
- * "financial" — order placement/edit; amount × price is estimable from args,
- *               and the policy engine should enforce USD spend limits.
- * "destructive" — admin/cancel/movement; no parseable USD at write time.
- *               Policy engine treats as gas-only; high-risk movement
- *               (withdraw/transfer) is separately gated by
- *               checkHighRiskGuards + confirmation requirements.
+ * How the tool list marks a private write: "financial" for orders, "destructive" for the rest.
+ * The spending limits don't use it. They ask getCcxtSpend().
  */
 export function classifyCcxtWriteRisk(method: string): Exclude<RiskLevel, "safe"> {
   return CCXT_FINANCIAL_WRITE.has(method) || IMPLICIT_FINANCIAL_ORDER_WRITE.test(method)

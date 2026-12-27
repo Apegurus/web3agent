@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { RiskLevel } from "../policy/types.js";
+import { checkLimits, runWithinLimits } from "../policy/gate.js";
+import { type Spend, quoteSpend } from "../policy/spend.js";
 import type { OperationExecutor } from "../types/wallet.js";
 import { confirmationQueue } from "../wallet/confirmation.js";
 import { getWalletState } from "../wallet/persistence.js";
@@ -10,37 +11,57 @@ export interface ExecuteWriteOptions {
   description: string;
   params: Record<string, unknown>;
   executor: OperationExecutor;
-  riskLevel?: RiskLevel;
+  /** What the write takes out of the wallet. The spending limits and the approval text use it. */
+  spend: Spend;
+  /** False for writes on an exchange account, which need no wallet. */
+  usesWallet?: boolean;
+}
+
+const APPROVAL_CONTENT_LENGTH = 500;
+
+/** One line that shows what a write contains, for approvals whose dollar value is unknown. */
+export function showInApproval(content: unknown): string {
+  const text = JSON.stringify(content);
+  if (text.length <= APPROVAL_CONTENT_LENGTH) return text;
+  return `${text.slice(0, APPROVAL_CONTENT_LENGTH)}… (cut, ${text.length} characters in total)`;
 }
 
 /**
- * Gate a write operation through the confirmation queue (when enabled).
+ * The one way to run a write. It checks the spending limits, then queues the write for
+ * approval, or runs it when approvals are off.
  *
- * When confirmation is enabled this creates a temporal pause — the operation is queued,
- * not executed. The confirmation step is a speed bump, not a security gate: the same
- * caller can confirm immediately via transaction_confirm.
+ * The queue is a pause, not a security gate: the same caller can confirm immediately via
+ * transaction_confirm.
  */
 export async function executeWrite(options: ExecuteWriteOptions): Promise<CallToolResult> {
+  const { toolName, params, executor, spend, usesWallet = true } = options;
   const walletState = getWalletState();
-  if (walletState.mode === "read-only") {
+  if (usesWallet && walletState.mode === "read-only") {
     return formatToolError(
       "WALLET_READ_ONLY",
-      `${options.toolName} requires an active wallet. Use wallet_generate or import a key first.`
+      `${toolName} requires an active wallet. Use wallet_generate or import a key first.`
     );
   }
 
-  const { queued, id, summary } = confirmationQueue.enqueue(
-    options.toolName,
-    options.description,
-    options.params,
-    options.executor,
-    walletState.address,
-    options.riskLevel
+  const walletAddress = usesWallet ? walletState.address : undefined;
+  const quote = await quoteSpend(spend);
+  const write = { toolName, quote, walletAddress, approval: confirmationQueue.enabled };
+  if (!write.approval) return runWithinLimits(write, () => executor(params));
+
+  const refusal = await checkLimits(write);
+  if (refusal) return refusal;
+  const { id, summary } = confirmationQueue.enqueue(
+    toolName,
+    quote.text ? `${options.description} (${quote.text})` : options.description,
+    params,
+    executor,
+    walletAddress,
+    spend
   );
-
-  if (queued) {
-    return formatToolResponse({ status: "pending_confirmation", id, summary });
-  }
-
-  return options.executor(options.params);
+  return formatToolResponse({
+    status: "pending_confirmation",
+    id,
+    summary,
+    estimatedUsd: quote.usd,
+  });
 }

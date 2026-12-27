@@ -6,6 +6,7 @@ import {
   mnemonicToAccount,
   privateKeyToAccount,
 } from "viem/accounts";
+import { NO_SPEND } from "../../policy/spend.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { validateInput } from "../../utils/validation.js";
 import {
@@ -165,7 +166,7 @@ export async function walletActivate(params: Record<string, unknown>): Promise<C
         });
       },
       undefined, // wallet_activate is the transition INTO a signing wallet — no pre-existing address requirement
-      "destructive"
+      NO_SPEND
     );
 
     if (queued) {
@@ -229,7 +230,7 @@ export async function walletDelete(): Promise<CallToolResult> {
       {},
       walletDeleteExecutor,
       undefined,
-      "destructive"
+      NO_SPEND
     );
 
     if (queued) {
