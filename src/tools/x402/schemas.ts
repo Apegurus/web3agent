@@ -15,14 +15,7 @@ export const x402FetchSchema = z.object({
 });
 
 export const x402FetchExecutorSchema = x402FetchSchema.extend({
-  paymentChainId: z
-    .number()
-    .int()
-    .positive()
-    .nullable()
-    .optional()
-    .describe("Internal resolved payment chain ID from x402 requirements"),
-  approvedPayment: x402ApprovedPaymentSchema
-    .optional()
-    .describe("Internal record of the offer shown in the confirmation"),
+  approvedPayment: x402ApprovedPaymentSchema.describe(
+    "Internal record of the offer shown in the confirmation"
+  ),
 });

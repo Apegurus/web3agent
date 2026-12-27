@@ -66,6 +66,8 @@ describe("x402 payment", () => {
     ["a higher amount", { amount: "10001" }],
     ["another token", { asset: DAI }],
     ["another network", { network: "eip155:1" }],
+    ["an empty amount", { amount: "" }],
+    ["a decimal amount", { amount: "0.01" }],
   ])("pays nothing when the server switches to %s after approval", async (_case, offer) => {
     const signedAmounts = startServer(offer);
 

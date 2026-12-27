@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDefinition } from "../../src/tools/register.js";
-import { getX402ToolDefinitions } from "../../src/tools/x402/index.js";
-import { x402FetchExecutorSchema } from "../../src/tools/x402/schemas.js";
+import { getX402ToolDefinitions, registerX402Executors } from "../../src/tools/x402/index.js";
+import { confirmationQueue, registerExecutor } from "../../src/wallet/confirmation.js";
 
 vi.mock("@x402/fetch", () => ({
   x402Client: vi.fn().mockImplementation(() => ({
@@ -34,6 +34,13 @@ vi.mock("../../src/x402/client.js", () => ({
   }),
 }));
 
+vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({}) }));
+
+vi.mock("../../src/policy/config.js", async () => {
+  const { DEFAULT_TREASURY_POLICY } = await import("../../src/policy/types.js");
+  return { resolvePolicy: () => DEFAULT_TREASURY_POLICY };
+});
+
 vi.mock("../../src/wallet/persistence.js", () => ({
   getWalletState: vi.fn().mockReturnValue({
     mode: "private-key",
@@ -59,22 +66,46 @@ beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("response body", { status: 200 }));
 });
 
-function mockPaymentRequired() {
+const approvedUsdc = {
+  network: "eip155:8453",
+  asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  amount: "10000",
+};
+const usdcOnBase = {
+  scheme: "exact",
+  ...approvedUsdc,
+  payTo: "0xabc",
+  maxTimeoutSeconds: 60,
+  extra: { name: "USDC", decimals: 6 },
+};
+
+function mockPaymentRequired(accepts: unknown[] = [usdcOnBase]) {
   return {
     x402Version: 2,
     resource: { url: "https://example.com/api", method: "GET" },
-    accepts: [
-      {
-        scheme: "exact",
-        network: "eip155:8453",
-        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-        amount: "10000",
-        payTo: "0xabc",
-        maxTimeoutSeconds: 60,
-        extra: { name: "USDC", decimals: 6 },
-      },
-    ],
+    accepts,
   };
+}
+
+function fetchTool(): ToolDefinition {
+  return getX402ToolDefinitions().find((t) => t.name === "x402_fetch") as ToolDefinition;
+}
+
+/** Calls x402_fetch for a URL whose server asks for one of these payments. */
+async function fetchWithOffers(accepts: unknown[]) {
+  const { probePaymentRequirements } = await import("../../src/x402/client.js");
+  vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
+    requirements: mockPaymentRequired(accepts),
+    probeResponse: new Response("", { status: 402 }),
+    // biome-ignore lint/suspicious/noExplicitAny: servers can send malformed offers
+  } as any);
+  return fetchTool().handler({ url: "https://example.com/api" });
+}
+
+async function queuePayment(accepts: unknown[]) {
+  const result = await fetchWithOffers(accepts);
+  const { id } = JSON.parse(result.content[0].text as string);
+  return confirmationQueue.list().find((operation) => operation.id === id);
 }
 
 describe("x402_check_requirements", () => {
@@ -111,15 +142,6 @@ describe("x402_check_requirements", () => {
 });
 
 describe("x402_fetch — confirmation gating", () => {
-  it("models paymentChainId as internal executor data instead of public input", () => {
-    const parsed = x402FetchExecutorSchema.parse({
-      url: "https://example.com/api",
-      paymentChainId: 137,
-    });
-
-    expect(parsed.paymentChainId).toBe(137);
-  });
-
   it("executes directly when no payment required (no confirmation needed)", async () => {
     const tools = getX402ToolDefinitions();
     const tool = tools.find((t) => t.name === "x402_fetch") as ToolDefinition;
@@ -174,110 +196,90 @@ describe("x402_fetch — confirmation gating", () => {
     expect(tool.annotations?.destructiveHint).toBe(true);
   });
 
-  it("uses paymentChainId from requirements (not wallet chainId) when executing", async () => {
-    const { probePaymentRequirements, createX402Client } = await import("../../src/x402/client.js");
-    vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
-      requirements: {
-        x402Version: 2,
-        resource: { url: "https://example.com/api", method: "GET" },
-        accepts: [
-          {
-            scheme: "exact",
-            network: "eip155:137",
-            asset: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
-            amount: "10000",
-            payTo: "0xabc",
-            maxTimeoutSeconds: 60,
-            extra: { name: "USDC", decimals: 6 },
-          },
-        ],
-      },
-      probeResponse: new Response("", { status: 402 }),
-      // biome-ignore lint/suspicious/noExplicitAny: mock object for testing
-    } as any);
-
-    const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
-    const originalEnabled = confirmationQueue.enabled;
-    confirmationQueue.enabled = false;
-
-    const tools = getX402ToolDefinitions();
-    const tool = tools.find((t) => t.name === "x402_fetch") as ToolDefinition;
-    await tool.handler({ url: "https://example.com/api" });
-
-    confirmationQueue.enabled = originalEnabled;
-
-    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(137, {
+  it("pays on the offer's network, not on the wallet's", async () => {
+    const { createX402Client } = await import("../../src/x402/client.js");
+    const usdcOnPolygon = {
       network: "eip155:137",
       asset: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
       amount: "10000",
-    });
-  });
-
-  it("falls back to wallet chainId when payment network is malformed", async () => {
-    const { probePaymentRequirements, createX402Client } = await import("../../src/x402/client.js");
-    vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
-      requirements: {
-        x402Version: 2,
-        resource: { url: "https://example.com/api", method: "GET" },
-        accepts: [
-          {
-            scheme: "exact",
-            network: "badformat",
-            asset: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
-            amount: "10000",
-            payTo: "0xabc",
-            maxTimeoutSeconds: 60,
-            extra: { name: "USDC", decimals: 6 },
-          },
-        ],
-      },
-      probeResponse: new Response("", { status: 402 }),
-      // biome-ignore lint/suspicious/noExplicitAny: mock object for testing
-    } as any);
-
-    const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
+    };
     const originalEnabled = confirmationQueue.enabled;
     confirmationQueue.enabled = false;
 
-    const tools = getX402ToolDefinitions();
-    const tool = tools.find((t) => t.name === "x402_fetch") as ToolDefinition;
-    await tool.handler({ url: "https://example.com/api" });
+    await fetchWithOffers([{ ...usdcOnBase, ...usdcOnPolygon }]);
 
     confirmationQueue.enabled = originalEnabled;
+    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(137, usdcOnPolygon);
+  });
 
-    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(
-      8453,
-      expect.objectContaining({ network: "badformat" })
+  it("names the token, amount and network in the approval", async () => {
+    const queued = await queuePayment([usdcOnBase]);
+
+    expect(queued?.description).toBe(
+      `Pay 0.01 USDC (10000 units of ${usdcOnBase.asset}) on Base (eip155:8453) to access https://example.com/api`
+    );
+    expect(queued?.params.approvedPayment).toEqual(approvedUsdc);
+  });
+
+  it("shows the contract and the raw amount of a token it doesn't know", async () => {
+    const asset = "0x1111111111111111111111111111111111111111";
+
+    const queued = await queuePayment([{ ...usdcOnBase, asset }]);
+
+    expect(queued?.description).toContain(
+      `Pay 10000 units of token ${asset} on Base (eip155:8453)`
     );
   });
 
-  it("shows and approves the first offer this wallet can pay", async () => {
+  it.each([
+    ["on Solana", { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" }],
+    ["on an unsupported EVM chain", { network: "eip155:123454321" }],
+    ["without a network", { network: undefined }],
+    ["without a token", { asset: undefined }],
+    ["with a decimal amount", { amount: "0.01" }],
+    ["with another payment scheme", { scheme: "upto" }],
+  ])("skips an offer %s", async (_case, change) => {
+    const unpayable = { ...usdcOnBase, ...change };
+
+    const queued = await queuePayment([null, unpayable, usdcOnBase]);
+    expect(queued?.params.approvedPayment).toEqual(approvedUsdc);
+
+    const result = await fetchWithOffers([unpayable]);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text as string).error).toBe("X402_NO_PAYABLE_OFFER");
+  });
+
+  it("queues nothing when the price can't be checked", async () => {
     const { probePaymentRequirements } = await import("../../src/x402/client.js");
-    const requirements = mockPaymentRequired();
-    const [baseOffer] = requirements.accepts;
-    vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
-      requirements: {
-        ...requirements,
-        accepts: [
-          { ...baseOffer, network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: "7" },
-          baseOffer,
-        ],
-      },
-      probeResponse: new Response("", { status: 402 }),
-      // biome-ignore lint/suspicious/noExplicitAny: mock object for testing
-    } as any);
-    const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
-    const tool = getX402ToolDefinitions().find((t) => t.name === "x402_fetch") as ToolDefinition;
+    vi.mocked(probePaymentRequirements).mockRejectedValueOnce(new Error("fetch failed"));
+    const queuedBefore = confirmationQueue.list().length;
 
-    const result = await tool.handler({ url: "https://example.com/api" });
+    const result = await fetchTool().handler({ url: "https://example.com/api" });
 
-    const { id } = JSON.parse(result.content[0].text as string);
-    const queued = confirmationQueue.list().find((operation) => operation.id === id);
-    expect(queued?.description).toContain("Pay 10000 on eip155:8453");
-    expect(queued?.params.approvedPayment).toEqual({
-      network: "eip155:8453",
-      asset: baseOffer.asset,
-      amount: "10000",
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text as string)).toEqual({
+      error: "X402_FETCH_ERROR",
+      message: "fetch failed",
     });
+    expect(confirmationQueue.list()).toHaveLength(queuedBefore);
+  });
+
+  it("refuses a payment above the x402 limit", async () => {
+    const result = await fetchWithOffers([{ ...usdcOnBase, amount: "10000000000" }]);
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text as string).error).toBe("POLICY_DENIED");
+  });
+
+  it("pays nothing for an approval that doesn't record the offer", async () => {
+    const { createX402Client } = await import("../../src/x402/client.js");
+    registerX402Executors();
+    const execute = vi.mocked(registerExecutor).mock.calls[0][1];
+
+    const result = await execute({ url: "https://example.com/api", paymentChainId: 8453 });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("nothing was paid");
+    expect(createX402Client).not.toHaveBeenCalled();
   });
 });

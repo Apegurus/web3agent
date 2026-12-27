@@ -1,8 +1,14 @@
 import { z } from "zod";
 
 export const x402ApprovedPaymentSchema = z.object({
-  network: z.string().describe("Network of the approved offer, e.g. eip155:8453"),
-  asset: z.string().describe("Token contract of the approved offer"),
+  network: z
+    .string()
+    .regex(/^eip155:\d+$/)
+    .describe("Network of the approved offer, e.g. eip155:8453"),
+  asset: z
+    .string()
+    .regex(/^0x[\da-f]{40}$/i)
+    .describe("Token contract of the approved offer"),
   amount: z.string().regex(/^\d+$/).describe("Approved amount in the token's smallest units"),
 });
 

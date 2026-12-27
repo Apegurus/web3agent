@@ -132,7 +132,7 @@ For Uniswap v4, simulation is a recommended point-in-time preflight before a lif
 HTTP-native stablecoin payments for AI agent services. Use `x402_check_requirements` first to preview cost, then `x402_fetch` to execute.
 
 - `x402_check_requirements` — probe a URL for payment requirements (amount, token, network). Returns null if no payment needed. (read-only)
-- `x402_fetch` — fetch a URL with automatic x402 payment. Shows the cost in the confirmation, then pays at most that amount, in the same token on the same network. If the cost could not be checked first, it pays at most $1. (write, confirmation-gated)
+- `x402_fetch` — fetch a URL with automatic x402 payment. Shows the cost in the confirmation, then pays at most that amount, in the same token on the same network. Returns an error if the cost can't be checked or none of the offers can be paid. (write, confirmation-gated)
 
 ### Agentic Economy — Job Escrow / ERC-8183 (prefix: `erc8183_`)
 

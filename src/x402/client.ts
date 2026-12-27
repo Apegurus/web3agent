@@ -9,7 +9,7 @@ import { getChainById } from "../chains/registry.js";
 import { getTransportForChain } from "../config/wallet-factory.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
 import { getActiveAccount } from "../wallet/persistence.js";
-import type { x402ApprovedPaymentSchema } from "./schemas.js";
+import { x402ApprovedPaymentSchema } from "./schemas.js";
 
 export type X402ClientResult = {
   client: x402Client;
@@ -26,6 +26,7 @@ function onlyApproved(approved: X402ApprovedPayment): PaymentPolicy {
   return (_version, offers) => {
     const matching = offers.filter(
       (offer) =>
+        x402ApprovedPaymentSchema.safeParse(offer).success &&
         offer.network === approved.network &&
         offer.asset.toLowerCase() === approved.asset.toLowerCase() &&
         BigInt(offer.amount) <= BigInt(approved.amount)
@@ -94,7 +95,7 @@ export async function probePaymentRequirements(
   }
 
   try {
-    const text = await response.text();
+    const text = await response.clone().text();
     if (text) {
       return { requirements: JSON.parse(text) as PaymentRequired, probeResponse: response };
     }
