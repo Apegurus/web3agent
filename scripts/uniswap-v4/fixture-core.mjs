@@ -64,11 +64,7 @@ function installConsumer(root, tarball) {
 
 function assertTarball(tarball) {
   const contents = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).split("\n");
-  const required = [
-    "package/dist/runtime/index.js",
-    "package/examples/uniswap-v4.mjs",
-    "package/docs/architecture/uniswap-v4.md",
-  ];
+  const required = ["package/dist/runtime/index.js", "package/examples/uniswap-v4.mjs"];
   const missing = required.filter((path) => !contents.includes(path));
   const excluded = contents.filter((path) => /(?:^package\/\.omo\/|\.env$|secret)/i.test(path));
   if (missing.length > 0 || excluded.length > 0)

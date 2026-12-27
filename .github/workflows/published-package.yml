@@ -1,0 +1,44 @@
+name: Published package
+
+# A new release of a dependency can break the version people already install, with
+# no change on our side. So install and start that version every day.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.x
+
+      - name: Install and start web3agent@latest
+        run: node tests/e2e/package-install-smoke.mjs web3agent@latest
+
+      - name: Open an issue
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: web3agent@latest no longer installs or starts
+        run: |
+          open_issues=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq length)
+          if [ "$open_issues" -eq 0 ]; then
+            gh issue create --title "$TITLE" --body "The daily install check failed: $RUN_URL"
+          fi

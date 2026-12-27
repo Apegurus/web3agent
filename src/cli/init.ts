@@ -9,6 +9,9 @@ import { CursorWriter } from "../hosts/writers/cursor.js";
 import { OpenCodeWriter } from "../hosts/writers/opencode.js";
 import { WindsurfWriter } from "../hosts/writers/windsurf.js";
 
+const GUIDE_URL =
+  "https://raw.githubusercontent.com/apegurus/web3agent/main/docs/guides/universal-access.md";
+
 export interface InitOptions {
   host?: SupportedHost;
   mode: WriteMode;
@@ -70,14 +73,14 @@ export async function runInit(args: string[]): Promise<void> {
   if (!options.host && initCapable.length === 0 && detected.length > 0) {
     const names = detected.join(", ");
     throw new Error(
-      `Detected host(s) (${names}) use guide-driven installation, not supported through \`web3agent init\`. Use docs/guides/universal-access.md and let the agent follow that guide directly.`
+      `Detected host(s) (${names}) use guide-driven installation, not supported through \`web3agent init\`. Let the agent follow this guide: ${GUIDE_URL}`
     );
   }
 
   const host = assertSingleHost(initCapable, options.host);
   if (HOSTS[host].installMethod !== "init") {
     throw new Error(
-      `Installation for ${host} is guide-driven, not supported through \`web3agent init\`. Use docs/guides/universal-access.md and let the ${host} agent follow that guide directly.`
+      `Installation for ${host} is guide-driven, not supported through \`web3agent init\`. Let the ${host} agent follow this guide: ${GUIDE_URL}`
     );
   }
 
