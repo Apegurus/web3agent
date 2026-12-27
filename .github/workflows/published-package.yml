@@ -28,6 +28,7 @@ jobs:
           node-version: 24.x
 
       - name: Install and start web3agent@latest
+        timeout-minutes: 10
         run: node tests/e2e/package-install-smoke.mjs web3agent@latest
 
       - name: Open an issue

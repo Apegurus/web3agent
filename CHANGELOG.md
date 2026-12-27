@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.3] - 2026-12-23
 
+Not published to npm. Its changes ship with 0.7.0.
+
 ### Removed
 
 - Removed the GOAT tools that send, approve, sign or trade: `transfer`, `transfer_from`, `approve`, `revoke_approval`, `sign_message`, `uniswap_check_approval`, `uniswap_swap_tokens`, `swap_on_balancer`, `add_liquidity_to_balancer`, `remove_liquidity_from_balancer`, `0x_swap`, and on Ethereum `approve_BAYC`, `approve_PUNK`, `transfer_BAYC`, `transfer_BAYC_from`, `transfer_PUNK` and `transfer_PUNK_from`. Source checkouts also lose `send_token`, `approve_token_evm`, `revoke_token_approval_evm` and `sign_typed_data_evm`, which npm installs never offered. Use the built-in `evm_*`, Orbs and LI.FI tools, which go through the confirmation queue and the spending limits. GOAT lookups such as balances, ENS, DexScreener, CoinGecko and quotes are unchanged.
