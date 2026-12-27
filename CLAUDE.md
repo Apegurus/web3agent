@@ -63,7 +63,7 @@ This package serves **two audiences** and every feature must work for both:
 
 - **Tool errors** — use `formatToolError(code, message)` and `formatToolErrorFromUnknown(code, error)` from `src/utils/errors.ts`.
 - **Read-only tools** — use `createToolHandler` from `src/tools/shared/handler-factory.ts` (wraps validation + try-catch + response formatting).
-- **Write operations** — `executeWrite()` → confirmation queue → executor using `buildWriteContext()` from `src/tools/shared/write-context.ts`.
+- **Write operations** — `executeWrite()` → spending limits → confirmation queue → executor using `buildWriteContext()` from `src/tools/shared/write-context.ts`. Every write declares its `spend` (`src/policy/spend.ts`).
 - **Tool handlers** return `CallToolResult` with structured `{ ok, data }` or `{ ok: false, error: { code, message } }` envelopes.
 
 ## Single Source of Truth
@@ -79,6 +79,7 @@ Never duplicate utility functions. Canonical locations:
 | `validateInput`, `validateAddress`                                    | `src/utils/validation.ts`             |
 | `zodToJsonSchema`                                                     | `src/utils/json-schema.ts`            |
 | `executeWrite`                                                        | `src/utils/write.ts`                  |
+| `tokenSpend`, `NO_SPEND`, `UNKNOWN_SPEND`                             | `src/policy/spend.ts`                 |
 | Chain registry                                                        | `src/chains/registry.ts`              |
 | Wallet state                                                          | `src/wallet/persistence.ts`           |
 | `ttlCache`, `clearCache`                                              | `src/tools/shared/cache.ts`           |

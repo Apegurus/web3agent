@@ -14,7 +14,7 @@
 
 Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 180+ MCP tools. One install.
 
-Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations go through a confirmation queue: nothing executes without your approval unless you explicitly disable confirmations.
+Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations wait in a confirmation queue, and [spending limits](#spending-limits) cap what they can spend.
 
 EVM execution is a solved problem. Stop rebuilding it. Plug in and ship.
 
@@ -65,7 +65,7 @@ The generic MCP config shape is:
 }
 ```
 
-Writes are confirmation-gated by default, and wallet secrets are not exposed through MCP unless explicitly enabled.
+Writes are confirmation-gated and capped by [spending limits](#spending-limits) by default, and wallet secrets are not exposed through MCP unless explicitly enabled.
 
 For a step-by-step guide covering both human and agent setups, see [docs/guides/universal-access.md](docs/guides/universal-access.md).
 
@@ -328,6 +328,10 @@ npx web3agent tools list --json
 npx web3agent tools call resolve_token --input '{"symbol":"USDC","chainId":8453}' --json
 npx web3agent doctor --json
 
+# Show or change the spending limits
+npx web3agent policy
+npx web3agent policy set --max-single-tx 250 --max-daily 1000
+
 # Local-only wallet secret flows (requires OWS_PASSPHRASE >= 12 chars and an interactive TTY)
 OWS_PASSPHRASE='...' npx web3agent wallet generate
 OWS_PASSPHRASE='...' npx web3agent wallet generate --mnemonic
@@ -349,6 +353,27 @@ By default, web3agent keeps wallet secrets out of MCP tool responses and agent-v
 For persisted server-side wallets, setting `OWS_PASSPHRASE` is **not mandatory, but strongly recommended**. When it is set on macOS/Linux and OWS is available, web3agent uses the Open Wallet Standard encrypted vault instead of the legacy filesystem-protected wallet store. The OWS spec minimum is 12 characters; web3agent warns on weak runtime passphrases and local wallet generation/import rejects shorter values. Use a 16+ character mixed passphrase in production. Configure it in the process that runs web3agent, whether that is `npx web3agent` as an MCP server or an app/service using `createRuntime({ env: { OWS_PASSPHRASE: "..." } })`.
 
 If `OWS_PASSPHRASE` is missing, empty, OWS is unavailable, the platform is Windows, or `OWS_FORCE_LEGACY=1` is set, web3agent falls back to legacy wallet storage protected by file permissions only. Migrating a legacy `wallet.json` leaves a plaintext `wallet.json.migrated` rollback backup; delete it after verifying OWS access. For multi-agent services, run separate wallet-using runtimes in separate processes until per-runtime wallet isolation is supported.
+
+### Spending limits
+
+web3agent puts a dollar value on every write it can price, and refuses the ones that break a limit:
+
+| Limit                                                 | Default | Variable                   | `web3agent policy set` |
+| ----------------------------------------------------- | ------- | -------------------------- | ---------------------- |
+| One write                                             | $100    | `POLICY_MAX_SINGLE_TX_USD` | `--max-single-tx`      |
+| All writes in an hour                                 | $500    | `POLICY_MAX_HOURLY_USD`    | `--max-hourly`         |
+| All writes in 24 hours                                | $2,000  | `POLICY_MAX_DAILY_USD`     | `--max-daily`          |
+| One x402 payment                                      | $5      | `POLICY_MAX_X402_USD`      | `--max-x402`           |
+| What must stay in the wallet, in the chain's own coin | $10     | `POLICY_MIN_RESERVE_USD`   | `--min-reserve`        |
+
+`web3agent policy` shows the limits and what was spent. `web3agent policy set` saves to `~/.web3agent/policy.json`, and the variables win over that file. `POLICY_ENABLED=false` or `web3agent policy set --disable` turns all limits off.
+
+- **Unknown value:** contract calls, signatures, some exchange orders, tokens without a market, and coins on test networks have no known price. Such writes wait for confirmation with the note "value unknown" and don't count towards the hourly and daily limits. When confirmations are off (`CONFIRM_WRITES=false`), they are refused.
+- **When it is checked:** when the write is queued, and again at current prices when it is confirmed.
+- **What counts:** the full amount that leaves the wallet or the exchange account. A token approval counts as if the approved amount was spent.
+- **What doesn't count:** network and bridge fees, and writes that report an error, even if their transaction still goes through later. Copies of web3agent that run at the same time don't see each other's spending.
+
+The limits catch mistakes. They don't stop an agent that wants to get around them: see [SECURITY.md](SECURITY.md#spending-limits).
 
 ---
 
