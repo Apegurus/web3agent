@@ -18,13 +18,14 @@ if (!("localStorage" in globalThis)) {
 
 import type { Quote } from "@orbs-network/liquidity-hub-sdk";
 import { constructSDK } from "@orbs-network/liquidity-hub-sdk";
-import { type Account, type Hex, createPublicClient, maxUint256 } from "viem";
+import { type Account, type Hex, createPublicClient } from "viem";
 import { getChainById } from "../chains/registry.js";
 import { tryGetConfig } from "../config/env.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { assertAddress } from "../operations/validation.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
 import { withTimeout } from "../utils/timeout.js";
+import { addAllowance } from "./allowance.js";
 
 export type { Quote };
 
@@ -118,14 +119,46 @@ export function normalizeEip712ForSigning(
   };
 }
 
-/** Throws unless normalized typed data lets Permit2 take exactly this amount of this token. */
+/** What Permit2 reads from a signature. A fifth field, the swap itself, follows. */
+const PERMIT_FIELDS = [
+  ["permitted", "TokenPermissions"],
+  ["spender", "address"],
+  ["nonce", "uint256"],
+  ["deadline", "uint256"],
+];
+const TOKEN_PERMISSION_FIELDS = [
+  ["token", "address"],
+  ["amount", "uint256"],
+];
+
+/** Whether a type starts with these fields and has this many others after them. */
+function isDefinedAs(
+  fields: { name: string; type: string }[] | undefined,
+  expected: string[][],
+  others = 0
+): boolean {
+  return (
+    fields?.length === expected.length + others &&
+    expected.every(([name, type], i) => fields[i].name === name && fields[i].type === type)
+  );
+}
+
+/**
+ * Throws unless normalized typed data lets Permit2 take exactly this amount of this token.
+ *
+ * The field names and types have to match too. Permit2 reads a signature by position, so a field
+ * with a made-up name could put another amount where Permit2 looks for it.
+ */
 export function assertPermitMatches(
-  { domain, primaryType, message }: ReturnType<typeof normalizeEip712ForSigning>,
+  { domain, types, primaryType, message }: ReturnType<typeof normalizeEip712ForSigning>,
   approved: { chainId: number; token: string; amount: string }
 ): void {
   const permitted = message.permitted as { token?: unknown; amount?: unknown } | undefined;
   const matches =
     primaryType === "PermitWitnessTransferFrom" &&
+    isDefinedAs(types.PermitWitnessTransferFrom, PERMIT_FIELDS, 1) &&
+    isDefinedAs(types.TokenPermissions, TOKEN_PERMISSION_FIELDS) &&
+    domain.name === "Permit2" &&
     domain.chainId === approved.chainId &&
     domain.verifyingContract === PERMIT2_ADDRESS.toLowerCase() &&
     permitted?.token === approved.token.toLowerCase() &&
@@ -462,13 +495,13 @@ export async function prepareSwap(params: {
   const chain = getChainById(chainId);
   if (!chain) throw new Error(`Unsupported chain: ${chainId}`);
 
-  const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
   let fromToken: Hex = params.fromToken as Hex;
 
   if (isNativeTokenAddress(params.fromToken)) {
     const wrapped = getWrappedNativeToken(chainId);
     if (!wrapped) throw new Error(`No wrapped native token for chain ${chainId}`);
 
+    const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
     const walletClient = createWalletClientForChain(account, chainId);
     const hash = await walletClient.writeContract({
       address: wrapped,
@@ -483,26 +516,7 @@ export async function prepareSwap(params: {
     fromToken = wrapped;
   }
 
-  const allowance = await publicClient.readContract({
-    address: fromToken,
-    abi: SWAP_PREPARATION_ABI,
-    functionName: "allowance",
-    args: [account.address, PERMIT2_ADDRESS],
-  });
-
-  if ((allowance as bigint) < BigInt(inAmount)) {
-    const walletClient = createWalletClientForChain(account, chainId);
-    const hash = await walletClient.writeContract({
-      address: fromToken,
-      abi: SWAP_PREPARATION_ABI,
-      functionName: "approve",
-      args: [PERMIT2_ADDRESS, maxUint256],
-      chain,
-      account,
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-    process.stderr.write(`[orbs] Approved ${fromToken} → Permit2 (tx: ${hash})\n`);
-  }
-
+  const amount = BigInt(inAmount);
+  await addAllowance({ chainId, account, token: fromToken, spender: PERMIT2_ADDRESS, amount });
   return { fromToken };
 }

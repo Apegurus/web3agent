@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Hex } from "viem";
 
-import { getRequiredApprovals } from "../../api/operations/orbs.js";
+import { addAllowance } from "../../orbs/allowance.js";
 import { getSpotError, isSpotSupported } from "../../orbs/chains.js";
 import { querySpotOrders, submitSpotOrder } from "../../orbs/spot-client.js";
 import {
@@ -73,7 +73,6 @@ export async function executeSpotOrderNow(
             : typeof params.slippage === "number"
               ? params.slippage
               : undefined,
-        exactApproval: typeof params.exactApproval === "boolean" ? params.exactApproval : undefined,
       });
       params.fromAmount = spotParams.fromAmount;
       params.fromMaxAmount = spotParams.fromMaxAmount;
@@ -93,7 +92,6 @@ export async function executeSpotOrderNow(
             : typeof params.slippage === "number"
               ? params.slippage
               : undefined,
-        exactApproval: typeof params.exactApproval === "boolean" ? params.exactApproval : undefined,
       });
       params.outputLimit = spotParams.outputLimit;
       if (spotParams.deadline !== undefined) params.deadline = spotParams.deadline;
@@ -123,42 +121,19 @@ export async function executeSpotOrderNow(
       outputTriggerUpper: params.outputTriggerUpper as string | undefined,
       start: params.start as number | undefined,
       deadline: params.deadline as number | undefined,
-      exactApproval: params.exactApproval as boolean | undefined,
     });
-
-    const approvalSteps = await getRequiredApprovals({
-      chainId,
-      fromToken: params.fromToken as string,
-      fromAmount: prepared.approval.amount,
-      account: account.address,
-      mode: "order",
-      exactApproval: params.exactApproval as boolean | undefined,
-    });
-
-    if (approvalSteps.some((s) => s.tx?.data)) {
-      const ctx = buildWriteContext(chainId);
-      if (!isWriteContext(ctx)) return ctx;
-
-      for (const step of approvalSteps) {
-        if (step.tx?.data) {
-          const txHash = await ctx.walletClient.sendTransaction({
-            to: step.tx.to,
-            data: step.tx.data,
-            value: step.tx.value ? BigInt(step.tx.value) : 0n,
-            chain: ctx.chain,
-            account: ctx.account,
-          });
-
-          process.stderr.write(`[orbs-spot] Approval tx sent: ${txHash}\n`);
-          await ctx.publicClient.waitForTransactionReceipt({ hash: txHash });
-          process.stderr.write(`[orbs-spot] Approval tx confirmed: ${txHash}\n`);
-        }
-      }
-    }
-
     if (!account.signTypedData) {
       return formatToolError("WALLET_ERROR", "Active account does not support EIP-712 signing");
     }
+
+    const { token, spender, amount } = prepared.approval;
+    await addAllowance({
+      chainId,
+      account,
+      token: token as Hex,
+      spender: spender as Hex,
+      amount: BigInt(amount),
+    });
 
     const signature = await account.signTypedData({
       domain: {

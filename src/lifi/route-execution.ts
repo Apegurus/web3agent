@@ -182,6 +182,9 @@ export async function executeLifiRoute(
     const route = await prepareLifiRoute(params);
     requireLifiAccount(params.account);
     await executeRoute(route, {
+      // Without signatures, LI.FI approves the exact amount. With them, it approves Permit2 without
+      // a limit.
+      disableMessageSigning: true,
       updateRouteHook: (updatedRoute) => {
         const step = updatedRoute.steps?.[0];
         if (step?.execution) {

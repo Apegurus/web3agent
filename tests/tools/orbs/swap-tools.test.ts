@@ -1,4 +1,4 @@
-import { verifyTypedData } from "viem";
+import { maxUint256, verifyTypedData } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,20 +21,41 @@ import { executeOrbsSwapNow } from "../../../src/tools/orbs/swaps.js";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const WETH = "0x4200000000000000000000000000000000000006";
 const SPENDER = "0xc19E284C8f5ccef721a761d0CA18dc8E9a612aFd";
+const FILLER = "0x9B350b26B82F3c088e1C0C345a904ee5EB655E15";
 
+/** `fields("address token", "uint256 amount")` defines a part of a typed message. */
+function fields(...list: string[]) {
+  return list.map((field) => {
+    const [type, name] = field.split(" ");
+    return { name, type };
+  });
+}
+
+const PERMITTED = fields("address token", "uint256 amount");
+const PERMIT = [
+  ...fields("TokenPermissions permitted", "address spender", "uint256 nonce"),
+  ...fields("uint256 deadline", "ExclusiveDutchOrder witness"),
+];
+
+/** What Orbs sent for a swap on Base in December 2026, with a round amount and nonce. */
 const permit = {
-  primaryType: "PermitWitnessTransferFrom",
+  primaryType: "PermitWitnessTransferFrom" as const,
   domain: { name: "Permit2", chainId: 8453, verifyingContract: PERMIT2_ADDRESS },
   types: {
-    PermitWitnessTransferFrom: [
-      { name: "permitted", type: "TokenPermissions" },
-      { name: "spender", type: "address" },
-      { name: "nonce", type: "uint256" },
-      { name: "deadline", type: "uint256" },
+    PermitWitnessTransferFrom: PERMIT,
+    TokenPermissions: PERMITTED,
+    ExclusiveDutchOrder: [
+      ...fields("OrderInfo info", "uint256 decayStartTime", "uint256 decayEndTime"),
+      ...fields("address exclusiveFiller", "uint256 exclusivityOverrideBps"),
+      ...fields("address inputToken", "uint256 inputStartAmount", "uint256 inputEndAmount"),
+      ...fields("DutchOutput[] outputs"),
     ],
-    TokenPermissions: [
-      { name: "token", type: "address" },
-      { name: "amount", type: "uint256" },
+    OrderInfo: [
+      ...fields("address reactor", "address swapper", "uint256 nonce", "uint256 deadline"),
+      ...fields("address additionalValidationContract", "bytes additionalValidationData"),
+    ],
+    DutchOutput: [
+      ...fields("address token", "uint256 startAmount", "uint256 endAmount", "address recipient"),
     ],
   },
   message: {
@@ -42,18 +63,61 @@ const permit = {
     spender: SPENDER,
     nonce: "7",
     deadline: 4102444800,
+    witness: {
+      info: {
+        reactor: SPENDER,
+        swapper: "0x1111111111111111111111111111111111111111",
+        nonce: "7",
+        deadline: 4102444800,
+        additionalValidationContract: FILLER,
+        additionalValidationData: "0x5a",
+      },
+      decayStartTime: 1798399276,
+      decayEndTime: 1798399276,
+      exclusiveFiller: FILLER,
+      exclusivityOverrideBps: "0",
+      inputToken: USDC,
+      inputStartAmount: "50000000",
+      inputEndAmount: "50000000",
+      outputs: [
+        {
+          token: WETH,
+          startAmount: "16600000000000000",
+          endAmount: "16600000000000000",
+          recipient: "0x1111111111111111111111111111111111111111",
+        },
+      ],
+    },
   },
-} as const;
+};
 const permitting = (permitted: object) => ({
   ...permit,
   message: { ...permit.message, permitted },
 });
+const definedAs = (types: object) => ({ ...permit, types: { ...permit.types, ...types } });
 
 /** Everything as approved, but signed as something that isn't a permit for one transfer. */
-const otherKind = {
-  ...permit,
-  primaryType: "Order",
-  types: { ...permit.types, Order: permit.types.PermitWitnessTransferFrom },
+const otherKind = { ...definedAs({ Order: PERMIT }), primaryType: "Order" };
+
+/**
+ * Reads like the approved permit, and its fields have the usual types. But Permit2 goes by position,
+ * so this signature lets the address in `a` take an unlimited amount.
+ */
+const HIDDEN = "permitted,address spender,uint256 nonce,uint256 deadline,uint256 x";
+const disguised = {
+  ...definedAs({
+    PermitWitnessTransferFrom: [
+      { name: HIDDEN, type: "TokenPermissions" },
+      ...fields("address a", "uint256 b", "uint256 c", "TokenPermissions permitted"),
+    ],
+  }),
+  message: {
+    permitted: { token: USDC, amount: "50000000" },
+    [HIDDEN]: { token: USDC, amount: maxUint256.toString() },
+    a: "0x2222222222222222222222222222222222222222",
+    b: "7",
+    c: "4102444800",
+  },
 };
 
 const swap = () =>
@@ -88,6 +152,22 @@ describe("orbs_swap", () => {
     ["another kind of signature", otherKind],
     ["another chain", { ...permit, domain: { ...permit.domain, chainId: 1 } }],
     ["another contract", { ...permit, domain: { ...permit.domain, verifyingContract: USDC } }],
+    ["a contract with another name", { ...permit, domain: { ...permit.domain, name: "Other" } }],
+    ["an unlimited amount under a made-up field name", disguised],
+    ["a permit without a swap", definedAs({ PermitWitnessTransferFrom: PERMIT.slice(0, 4) })],
+    [
+      "a permit with one more field",
+      definedAs({ PermitWitnessTransferFrom: [...PERMIT, ...fields("uint256 x")] }),
+    ],
+    ["the amount in place of the token", definedAs({ TokenPermissions: [...PERMITTED].reverse() })],
+    [
+      "an amount of another type",
+      definedAs({ TokenPermissions: fields("address token", "uint160 amount") }),
+    ],
+    [
+      "one more field next to the amount",
+      definedAs({ TokenPermissions: [...PERMITTED, ...fields("uint256 x")] }),
+    ],
   ])("signs nothing when the swap service asks for %s", async (_case, eip712) => {
     mocks.getQuote.mockResolvedValue({ outAmount: "1", eip712 });
     const result = await swap();

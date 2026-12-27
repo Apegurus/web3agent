@@ -62,6 +62,11 @@ export const orbsSwapStatusSchema = z.object({
   maxAttempts: z.number().optional().describe("Max polling attempts (default 20)"),
 });
 
+const exactApprovalSchema = z
+  .boolean()
+  .optional()
+  .describe("If true, approve only the exact amount needed instead of unlimited");
+
 // outputRecipient is intentionally excluded from the MCP schema as a security measure:
 // it prevents AI agents from redirecting funds to arbitrary addresses. The internal
 // spotOrderParamsSchema in src/orbs/spot-prepare.ts supports it for programmatic SDK use.
@@ -93,14 +98,11 @@ export const orbsPlaceOrderSchema = tokenAmountSchema.extend({
     .number()
     .optional()
     .describe("Order deadline as Unix timestamp (default: auto-calculated)"),
-  exactApproval: z
-    .boolean()
-    .optional()
-    .describe("If true, approve only the exact amount needed instead of unlimited"),
 });
 
 export const orbsPrepareOrderIntentSchema = orbsPlaceOrderSchema.extend({
   account: addressSchema.describe("Swapper wallet address"),
+  exactApproval: exactApprovalSchema,
 });
 
 export const orbsPlaceTwapSchema = tokenAmountSchema.extend({
@@ -112,14 +114,11 @@ export const orbsPlaceTwapSchema = tokenAmountSchema.extend({
     .describe("Number of chunks to split the order into"),
   fillDelay: z.number(required("fillDelay")).describe("Delay between chunk fills in seconds"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
-  exactApproval: z
-    .boolean()
-    .optional()
-    .describe("If true, approve only the exact amount needed instead of unlimited"),
 });
 
 export const orbsPrepareTwapIntentSchema = orbsPlaceTwapSchema.extend({
   account: addressSchema.describe("Swapper wallet address"),
+  exactApproval: exactApprovalSchema,
 });
 
 export const orbsPlaceLimitSchema = tokenAmountSchema.extend({
@@ -129,14 +128,11 @@ export const orbsPlaceLimitSchema = tokenAmountSchema.extend({
     .describe("Minimum output amount in smallest token units"),
   expiry: z.number().optional().describe("Order expiry in seconds from now (default 86400 = 24h)"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
-  exactApproval: z
-    .boolean()
-    .optional()
-    .describe("If true, approve only the exact amount needed instead of unlimited"),
 });
 
 export const orbsPrepareLimitIntentSchema = orbsPlaceLimitSchema.extend({
   account: addressSchema.describe("Swapper wallet address"),
+  exactApproval: exactApprovalSchema,
 });
 
 export const orbsSubmitSignedOrderSchema = z.object({

@@ -187,7 +187,11 @@ describe("confirmed LI.FI route execution", () => {
       message: "LI.FI route executed successfully",
       status: "completed",
     });
-    expect(mocks.executeRoute).toHaveBeenCalledWith(route, expect.any(Object));
+    // With signatures on, the SDK would approve Permit2 without a limit
+    expect(mocks.executeRoute).toHaveBeenCalledWith(
+      route,
+      expect.objectContaining({ disableMessageSigning: true })
+    );
     expect(mocks.sendTransaction).not.toHaveBeenCalled();
   });
 
