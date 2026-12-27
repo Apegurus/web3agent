@@ -113,8 +113,8 @@ export function getMarketToolDefinitions(): ToolDefinition[] {
       name: "market_get_token_history",
       category: "market",
       description:
-        "Fetch historical price data for a token from CoinGecko by its coin ID. " +
-        "Returns OHLC candlestick data and market cap/volume history for the specified number of days.",
+        "Fetch a token's price history over the last day, week, month, quarter, or year. " +
+        "Coin IDs also return market cap and volume. The 'chain:address' form returns prices only.",
       inputSchema: zodToJsonSchema(marketGetTokenHistorySchema) as Record<string, unknown>,
       handler: createToolHandler(
         marketGetTokenHistorySchema,
