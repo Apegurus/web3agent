@@ -12,6 +12,7 @@
     "web3agent": "__WEB3AGENT_VERSION__"
   },
   "devDependencies": {
+    "@types/node": "^22",
     "tsx": "^4",
     "typescript": "^5.5.0"
   }

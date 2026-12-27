@@ -1,5 +1,12 @@
 import { createTool } from "@mastra/core/tools";
-import { prepareOperation, resolveToken, resumeOperation, simulateTransaction } from "web3agent";
+import {
+  addressSchema,
+  hexSchema,
+  prepareOperation,
+  resolveToken,
+  resumeOperation,
+  simulateTransaction,
+} from "web3agent";
 import { z } from "zod";
 
 function normalizeToolInput<T>(input: T | { context: T }): T {
@@ -15,14 +22,14 @@ const prepareBridgeInputSchema = z.object({
   fromToken: z.string().describe("Source token address or native token alias."),
   toToken: z.string().describe("Destination token address or native token alias."),
   fromAmount: z.string().describe("Raw amount to bridge, in token base units."),
-  account: z.string().describe("Wallet address that will execute the operation."),
+  account: addressSchema.describe("Wallet address that will execute the operation."),
 });
 
 const simulatePreparedTransactionSchema = z.object({
   chainId: z.number().describe("Chain ID for the simulation."),
-  from: z.string().describe("Sender address."),
-  to: z.string().describe("Target contract or recipient address."),
-  data: z.string().optional().describe("Optional calldata for the transaction."),
+  from: addressSchema.describe("Sender address."),
+  to: addressSchema.describe("Target contract or recipient address."),
+  data: hexSchema.default("0x").describe("Optional calldata for the transaction."),
   value: z.string().optional().describe("Optional native value in wei."),
 });
 
