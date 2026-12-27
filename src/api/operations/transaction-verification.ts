@@ -1,12 +1,18 @@
-import type { Hex, TransactionReceipt } from "viem";
+import {
+  type Hex,
+  TransactionNotFoundError,
+  type TransactionReceipt,
+  TransactionReceiptNotFoundError,
+} from "viem";
 import { createPublicClientForRuntimeChain } from "../../operations/chain-access.js";
 import { Web3AgentError } from "../errors.js";
 import type { OperationActionResult, PreparedTransactionAction } from "../types.js";
 
-function isMissingReceiptError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const message = error.message.toLowerCase();
-  return message.includes("receipt") && message.includes("not found");
+/** The node doesn't know the transaction, or knows it but not from a block yet. */
+function isUnconfirmed(error: unknown): boolean {
+  return (
+    error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError
+  );
 }
 
 export async function getConfirmedReceipt(
@@ -53,10 +59,10 @@ export async function getConfirmedReceipt(
     return receipt;
   } catch (error: unknown) {
     if (error instanceof Web3AgentError) throw error;
-    if (isMissingReceiptError(error)) {
+    if (isUnconfirmed(error)) {
       throw new Web3AgentError({
-        code: "INVALID_PARAMS",
-        message: `Action result ${action.id} must reference a confirmed transaction receipt`,
+        code: "TRANSACTION_PENDING",
+        message: `The transaction of action ${action.id} (${result.txHash}) isn't confirmed yet. Don't send it again. Try again when it is confirmed.`,
         cause: error,
       });
     }
