@@ -10,7 +10,6 @@
       - `orbs` (`swap`, `order`)
       - `lifi` (`bridge`, Robinhood same-chain `swap` fallback)
       - `zeroex` (Robinhood `swap`)
-      - `goat` (`tool`)
       - `uniswap-v4` (`mint`, `increase`, `decrease`, `collect`, `burn`)
 2. The surrounding app performs the wallet work externally
    - Send transactions
@@ -27,7 +26,7 @@
 
 - Browser-wallet consumers do not have a server-side private key
 - MCP hosts can prepare and resume, but generic MCP hosts cannot open wallet popups on their own
-- GOAT, Orbs, LI.FI, 0x, and Uniswap v4 all fit behind the same action model:
+- Orbs, LI.FI, 0x, and Uniswap v4 all fit behind the same action model:
   - `transaction`
   - `signTypedData`
   - `signMessage`
@@ -63,8 +62,8 @@ Windows cannot enforce the required POSIX ownership and permission checks, so it
 
 Resume states emitted before integrity tags were introduced cannot resume through the hardened
 Orbs, LI.FI, or 0x paths. After upgrading, prepare those in-flight operations again rather than
-copying an unsigned state forward. GOAT and Uniswap v4 retain their existing canonical replay and
-receipt-verification boundaries; they do not use this HMAC envelope.
+copying an unsigned state forward. Uniswap v4 retains its existing canonical replay and
+receipt-verification boundaries; it does not use this HMAC envelope.
 
 ## MCP Surface
 
@@ -84,8 +83,6 @@ The older Orbs / LI.FI browser-wallet MCP tools remain available as compatibilit
   - Shared chain lookup, config-aware transport resolution, and public-client helpers
 - `src/operations/validation.ts`
   - Shared chain/address/hex validation and error preservation helpers
-- `src/operations/goat-wallet.ts`
-  - Prepared-action wallet implementation used to replay GOAT tools
 - `src/api/operations.ts`
   - Thin generic prepare/resume dispatcher
 - `src/api/operations/orbs.ts`
@@ -123,14 +120,12 @@ authenticated state token outside this protocol.
   - invalid params, reverts, and RPC failures throw `Web3AgentError`
 - Prepared operations are staged
   - `prepareOperation()` returns only the next required wallet actions, not always the full end-to-end sequence
-  - LI.FI and GOAT can require multiple resume rounds before the final transaction is available
+  - LI.FI can require multiple resume rounds before the final transaction is available
 - `prepareBridgeIntent()` is the Orbzy-friendly compatibility path
   - `steps` and `actions` are both transaction-only, including any required approval transactions before the bridge call
   - use `prepareOperation()` with `integration: "lifi"` when you need the staged external-wallet flow with typed-data signing
 - Resume callers only need to send newly completed actions each round
   - previously completed action results are persisted in the opaque resume state
-- Prepared GOAT flows are address-based in this revision
-  - ticker-based token lookup is intentionally unsupported in prepared GOAT mode
 - Permit2 approvals are intentional and broad
   - browser-wallet integrators should surface this approval tradeoff in their own UI
 - ACP and ACP Virtuals remain direct-execution tools in this revision

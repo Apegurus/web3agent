@@ -42,7 +42,7 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 - `operation_prepare` — prepare the next external-wallet actions plus opaque `resumeState`
 - `operation_resume` — continue a prepared operation after signatures or transactions complete externally
-- These are the primary MCP tools for browser-wallet flows across Orbs, LI.FI, 0x, GOAT, and Uniswap v4
+- These are the primary MCP tools for browser-wallet flows across Orbs, LI.FI, 0x, and Uniswap v4
 
 ### DeFi tools
 
@@ -63,12 +63,6 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 - `zeroex_swap` — prepare a confirmation-gated 0x swap and persist immutable execution facts
 - Public same-chain SDK inputs use `slippagePct`; the 0x boundary converts it to integer `slippageBps`, while any LI.FI fallback receives the equivalent percentage/fraction
 
-**GOAT plugins** (Uniswap, Balancer, ERC-20, ERC-721, ENS, DexScreener):
-
-- All accept optional `chainId` parameter (defaults to active chain)
-- Uniswap: chains 1, 137, 43114, 8453, 10, 42161, 42220
-- Balancer: chains 34443, 8453, 137, 100, 42161, 43114, 10
-
 **LI.FI cross-chain bridging** (prefix: `lifi_`):
 
 - `lifi_get_chains` — list supported chains
@@ -79,7 +73,7 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 **Orbs DeFi** (prefix: `orbs_`):
 
-- `orbs_get_quote` — Liquidity Hub aggregated swap quote (chains: 137, 56, 8453, 59144, 81457, 42161)
+- `orbs_get_quote` — Liquidity Hub aggregated swap quote (chains: 137, 56, 146, 8453, 59144, 81457, 42161)
 - `orbs_swap` — execute swap (write, confirmation-gated)
 - `orbs_prepare_swap_intent` — prepare swap quote + EIP-712 payload for an external wallet (read-only)
 - Slippage naming is explicit: quote/swap flows use `slippagePct`; Spot/TWAP/limit order flows use `slippageBps`
@@ -131,14 +125,14 @@ For Uniswap v4, simulation is a recommended point-in-time preflight before a lif
 ### Utilities
 
 - `server_status` — wallet mode, active chain, confirmation setting, backend health
-- `list_supported_chains` — all 18 supported chains with IDs and names
+- `list_supported_chains` — chains with built-in swaps or orders
 
 ### Agentic Economy — x402 Payments (prefix: `x402_`)
 
 HTTP-native stablecoin payments for AI agent services. Use `x402_check_requirements` first to preview cost, then `x402_fetch` to execute.
 
 - `x402_check_requirements` — probe a URL for payment requirements (amount, token, network). Returns null if no payment needed. (read-only)
-- `x402_fetch` — fetch a URL with automatic x402 payment. Shows cost in confirmation before paying. (write, confirmation-gated)
+- `x402_fetch` — fetch a URL with automatic x402 payment. Shows the cost in the confirmation, then pays at most that amount, in the same token on the same network. If the cost could not be checked first, it pays at most $1. (write, confirmation-gated)
 
 ### Agentic Economy — Job Escrow / ERC-8183 (prefix: `erc8183_`)
 
@@ -190,27 +184,29 @@ On-chain agent identity (ERC-721) and reputation registry. Canonical contracts d
 
 Default chain: **Base (8453)**. Override per-call with `chainId` parameter.
 
-Supported chains:
-| Chain | ID |
-|-------|-----|
-| Ethereum | 1 |
-| Base | 8453 |
-| Arbitrum | 42161 |
-| Optimism | 10 |
-| Polygon | 137 |
-| Linea | 59144 |
-| BSC | 56 |
-| Avalanche | 43114 |
-| zkSync Era | 324 |
-| Scroll | 534352 |
-| Mode | 34443 |
-| Blast | 81457 |
-| Mantle | 5000 |
-| Celo | 42220 |
-| Gnosis | 100 |
-| Sepolia | 11155111 |
-| Base Sepolia | 84532 |
-| Robinhood | 4663 |
+The `evm_*` tools work on every EVM chain viem knows. Common chains:
+
+| Chain | ID | Built-in swaps or orders |
+|-------|-----|-----|
+| Ethereum | 1 | yes |
+| Base | 8453 | yes |
+| Arbitrum | 42161 | yes |
+| Polygon | 137 | yes |
+| Linea | 59144 | yes |
+| BSC | 56 | yes |
+| Avalanche | 43114 | yes |
+| Sonic | 146 | yes |
+| Blast | 81457 | yes |
+| Robinhood | 4663 | yes |
+| Optimism | 10 | no |
+| zkSync Era | 324 | no |
+| Scroll | 534352 | no |
+| Mode | 34443 | no |
+| Mantle | 5000 | no |
+| Celo | 42220 | no |
+| Gnosis | 100 | no |
+| Sepolia | 11155111 | no |
+| Base Sepolia | 84532 | no |
 
 ## Confirmation Queue
 
@@ -231,11 +227,10 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 | `OWS_FORCE_LEGACY`                      | —                              | Set `1` to force legacy filesystem-protected wallet storage instead of OWS                                                                                                                  |
 | `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS` | —                              | Set `1` to allow MCP wallet tools to accept/return private keys or mnemonics visible to the agent                                                                                           |
 | `WEB3AGENT_RESUME_STATE_SECRETS`        | generated key (macOS/Linux)    | Comma-separated secrets of at least 32 characters for Orbs/LI.FI/0x resume-state authentication. The first signs new states; the rest verify states created before rotation. Set the same ring on every replica. On macOS/Linux, an unset value generates a host-local `0600` key at `~/.web3agent/resume-state.key`; Windows requires this variable explicitly. |
-| `BLOCKSCOUT_MCP_URL`                    | https://mcp.blockscout.com/mcp | Blockscout MCP endpoint                                                                                                                                                                     |
 | `ETHERSCAN_API_KEY`                     | —                              | Etherscan API key                                                                                                                                                                           |
 | `LIFI_API_KEY`                          | —                              | LI.Fi API key                                                                                                                                                                               |
-| `ZEROX_API_KEY`                         | —                              | 0x API key (enables 0x plugin)                                                                                                                                                              |
-| `COINGECKO_API_KEY`                     | —                              | CoinGecko API key (enables CoinGecko plugin)                                                                                                                                                |
+| `ZEROX_API_KEY`                         | —                              | 0x API key, required for swaps on Robinhood Chain                                                                                                                                           |
+| `COINGECKO_API_KEY`                     | —                              | Optional CoinGecko Pro API key for higher-rate market data                                                                                                                                  |
 | `CCXT_CONFIG_PATH`                      | —                              | Path to a JSON file of named CCXT exchange accounts used by `ccxt_list_accounts`, `ccxt_private_read`, `ccxt_private_write`, and `ccxt_describe_exchange` when the `account` field is used  |
 | `ACP_PAYMENT_TOKEN`                     | —                              | ERC-20 token address for ACP escrow (defaults to USDC on active chain)                                                                                                                      |
 | `PINATA_JWT`                            | —                              | Pinata JWT for auto-pinning ERC-8004 agent registration JSON to IPFS                                                                                                                        |
@@ -245,5 +240,4 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 ## Known Limitations
 
 - **Blockscout chain coverage**: Blockscout hosted instances support only 8 chains (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era). Other chains (BSC, Linea, Avalanche, Blast, Mantle, Mode) are NOT supported by Blockscout tools.
-- **dSLTP (Stop Loss/Take Profit)**: Not yet available. Feature-gated for future release.
-- **CoinGecko and 0x plugins**: Require API keys (`COINGECKO_API_KEY`, `ZEROX_API_KEY`) to activate.
+- **0x swaps**: Robinhood Chain only, and they require `ZEROX_API_KEY`.

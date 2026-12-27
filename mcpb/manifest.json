@@ -55,7 +55,7 @@
     "zerox_api_key": {
       "type": "string",
       "title": "0x API key",
-      "description": "Optional 0x API key for 0x swap plugin support.",
+      "description": "Optional 0x API key, required for swaps on Robinhood Chain.",
       "sensitive": true,
       "required": false
     },
