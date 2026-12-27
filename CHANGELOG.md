@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
 - An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
 - The server keeps running when LI.FI can't be reached. Before, the first LI.FI call returned an error and then the server stopped.
+- Chain IDs that viem defines more than once use the right network. Before, 999 was Zora's old test network instead of HyperEVM, and Base used the RPC server for preconfirmed blocks. `getChain` no longer finds the replaced names, such as Klaytn (now Kaia), Omni (now Nomina), or Hardhat (now Anvil).
 - The text that agents read, `WEB3_CONTEXT.md` and the server's instructions, named explorer tools that don't exist and told agents to activate a wallet with a private key, which is refused by default. Both are corrected.
 - The Mastra starter can simulate plain transfers, and all starters pass a type check.
 - `submitSignedSwap` accepts calls without `chainId` in its type, as it always did at runtime.
