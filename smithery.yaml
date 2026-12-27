@@ -39,7 +39,7 @@ startCommand:
         description: Optional Etherscan API key for Etherscan-backed explorer tools.
       zeroxApiKey:
         type: string
-        description: Optional 0x API key for 0x swap plugin support.
+        description: Optional 0x API key for 0x price lookups.
       coingeckoApiKey:
         type: string
         description: Optional CoinGecko API key for higher-rate market data.

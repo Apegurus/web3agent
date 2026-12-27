@@ -8,7 +8,7 @@
     "url": "https://github.com/Apegurus/web3agent",
     "source": "github"
   },
-  "version": "0.6.2",
+  "version": "0.6.3",
   "icons": [
     {
       "src": "https://raw.githubusercontent.com/Apegurus/web3agent/main/assets/logo.png",
@@ -26,7 +26,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "web3agent",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "transport": {
         "type": "stdio"
       },
@@ -59,7 +59,7 @@
         },
         {
           "name": "ZEROX_API_KEY",
-          "description": "Optional 0x API key for 0x swap plugin support.",
+          "description": "Optional 0x API key for 0x price lookups.",
           "format": "string",
           "isRequired": false,
           "isSecret": true

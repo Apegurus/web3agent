@@ -12,7 +12,7 @@
 
 **Links:** [Website](https://web3agent.fi) · [GitHub](https://github.com/Apegurus/web3agent) · [npm](https://www.npmjs.com/package/web3agent) · [Smithery](https://smithery.ai/servers/Apegurus/web3agent) · [The Arena](https://arena.web3agent.fi) · [X / @Web3AgentFi](https://x.com/Web3AgentFi)
 
-Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 190+ MCP tools. One install.
+Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 180+ MCP tools. One install.
 
 Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations go through a confirmation queue: nothing executes without your approval unless you explicitly disable confirmations.
 
@@ -78,7 +78,7 @@ pnpm run mcpb:check
 smithery mcp publish dist/web3agent.mcpb -n Apegurus/web3agent
 ```
 
-The generated MCPB is a thin local bundle that launches the published npm package with `npm exec --package web3agent@0.6.2`.
+The generated MCPB is a thin local bundle that launches the published npm package with `npm exec --package web3agent@0.6.3`.
 
 ## Why Web3Agent
 
@@ -149,7 +149,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Capability          | Provider                        | Notes                                                                    |
 | ------------------- | ------------------------------- | ------------------------------------------------------------------------ |
 | On-chain state      | Native EVM tools                | Balances, contract reads/writes, gas, ENS, multicall (27 tools)          |
-| Swaps               | GOAT / Uniswap / Balancer       | Same-chain, ERC-20/721                                                   |
+| Swap quotes         | GOAT / Uniswap                  | Same-chain price quotes, read-only                                       |
 | Aggregated swaps    | Orbs Liquidity Hub              | Optimal pricing via solver network                                       |
 | Cross-chain bridges | LI.FI                           | 20+ chains                                                               |
 | Lending             | GOAT SDK / protocol integrations | Aave, Morpho, and major money-market surfaces where supported           |
@@ -163,7 +163,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Confirmation queue  | Built-in                        | Write operations require explicit approval by default                    |
 | Agent protocols     | aGDP / ACP / ERC-8183 / x402 / ERC-8004 | Agent marketplace, cooperation, payments                         |
 | Price data          | CoinGecko                       | Requires `COINGECKO_API_KEY`                                             |
-| 0x swaps            | 0x                              | Requires `ZEROX_API_KEY`                                                 |
+| 0x prices           | 0x                              | Read-only, requires `ZEROX_API_KEY`                                      |
 
 ---
 
@@ -433,6 +433,8 @@ For authenticated exchange access via CCXT tools, set `CCXT_CONFIG_PATH` to a JS
 - Blockscout explorer tools work on 8 chains only (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era)
 - Yield tooling is read-only research; protocol-specific execution beyond first-class tools uses ABI-backed EVM calls
 - 0x and CoinGecko plugins require their respective API keys
+- The default spending limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Set `POLICY_ENABLED=false` to use them. That turns off every spending limit; the confirmation queue stays on
+- The spending limits don't cover exchange withdrawals, transfers and cancellations (`ccxt_private_write`). Those only go through the confirmation queue
 - MCP hosts cannot open a browser wallet prompt directly — MCP can prepare, simulate, and submit signed payloads, but signing requires your app to handle the wallet interaction
 
 ---
