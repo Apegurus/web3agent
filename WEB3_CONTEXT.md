@@ -218,6 +218,8 @@ Every write is checked against the user's spending limits when it is queued and 
 
 - `POLICY_DENIED` means that a limit is reached. Only the user can change the limits, with the `POLICY_*` variables or `npx web3agent policy set`. Tell them, and don't split the amount to get around a limit.
 - "value unknown" in a summary means that nobody could work out the dollar value, so the limits don't protect the user. Say so before you confirm. With confirmations off, such a write is refused.
+- "but it can take more" means a market buy on an exchange, which has no upper price. With confirmations off it is refused, so use a limit order.
+- `VALUE_UNAVAILABLE` on confirmation means that the price can't be looked up right now. The write keeps waiting, so try again in a minute.
 
 ## Environment Variables
 

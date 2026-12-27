@@ -108,6 +108,8 @@ return executeWrite({
 - `NO_SPEND` — network fees at most
 - `UNKNOWN_SPEND` — it can move funds, but nobody can say how much. The approval then shows "value unknown", so use it instead of guessing
 
+When the amount follows a market, such as an exchange order, pass a function that reads it to `registerExecutor()`. It is then asked again on confirmation.
+
 ```typescript
 async function myExecutor(params: Record<string, unknown>): Promise<CallToolResult> {
   try {

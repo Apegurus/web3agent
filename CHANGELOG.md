@@ -30,8 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Classified the fully bundled Uniswap v4 SDK closure as build-only dependencies so clean npm consumers no longer install the Uniswap and Hardhat package trees.
 - **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
 - The spending limits check every write, when it is queued and again when it is confirmed. Before, they missed exchange withdrawals and transfers.
-- A write whose dollar value is unknown waits for approval instead of being refused. It is still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because of the known issues in 0.6.3, you can turn them on again.
+- A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because of the known issues in 0.6.3, you can turn them on again.
 - Token approvals count as spent, and orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
+- Swaps, bridges, and orders that web3agent sends itself approve only the amount they need. Before, Orbs swaps and orders and LI.FI bridges approved an unlimited amount. Those approvals stay until you revoke them, for example with `evm_approve_token_spending` and the amount 0.
+- `orbs_place_order`, `orbs_place_twap`, `orbs_place_limit`, and their SDK functions no longer have the option `exactApproval`, because they always approve the exact amount. The versions that prepare an order for another wallet keep it.
+- Token amounts of a write have to be whole numbers in the token's smallest unit. Before, some tools also took hexadecimal numbers.
 - `x402_fetch` pays only what was approved: the token, network, and amount shown, or less. When the price can't be checked or none of the offers can be paid, it returns an error instead of asking for approval.
 - x402 payments don't sign token approvals for the server to submit. If a Permit2 payment fails for lack of an allowance, approve the token for Permit2 first.
 - `x402_check_requirements` and `probePaymentRequirements` report an error when x402 can't read the server's payment request. Before, they said that no payment was needed.
@@ -44,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound prepared 0x approval and execution actions to the canonical Robinhood AllowanceHolder and Settler registry owners before exposing wallet actions.
 - Bound LI.FI same-chain fallback approvals and transactions to trusted LI.FI chain metadata, approved wallet, chain, token path, amount, and native value.
 - Authenticated staged resume states and independently verified confirmed transaction facts before advancing prepared operations.
-- `orbs_swap` signs only when the swap service asks for the approved token and amount.
+- `orbs_swap` signs only when the swap service asks for the approved token and amount, in the form that Permit2 expects.
 - Updated the dependencies until `pnpm audit --prod` reports no high or critical findings, including `@modelcontextprotocol/sdk` 1.32.3.
 
 ### Fixed
@@ -52,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserved caller slippage limits through 0x and LI.FI routing without rounding percentage tolerances upward.
 - Made final Uniswap v4 scope evidence reproducible from a clean checkout and retained local artifact auditing under `qa:uniswap-v4:evidence:artifacts`.
 - Restored live Base swap quotes by replacing the rejected default Orbs partner with the accepted `quickswap` integration.
-- `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost.
+- `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost. The other CCXT tools also send them correctly when arguments are left out.
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - The server keeps running when LI.FI can't be reached. Before, the first LI.FI call returned an error and then the server stopped.
 - The text that agents read, `WEB3_CONTEXT.md` and the server's instructions, named explorer tools that don't exist and told agents to activate a wallet with a private key, which is refused by default. Both are corrected.

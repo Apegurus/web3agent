@@ -368,9 +368,10 @@ web3agent puts a dollar value on every write it can price, and refuses the ones 
 
 `web3agent policy` shows the limits and what was spent. `web3agent policy set` saves to `~/.web3agent/policy.json`, and the variables win over that file. `POLICY_ENABLED=false` or `web3agent policy set --disable` turns all limits off.
 
-- **Unknown value:** contract calls, signatures, some exchange orders, tokens without a market, and coins on test networks have no known price. Such writes wait for confirmation with the note "value unknown" and don't count towards the hourly and daily limits. When confirmations are off (`CONFIRM_WRITES=false`), they are refused.
-- **When it is checked:** when the write is queued, and again at current prices when it is confirmed.
-- **What counts:** the full amount that leaves the wallet or the exchange account. A token approval counts as if the approved amount was spent.
+- **Unknown value:** contract calls, signatures, some exchange orders, tokens without a market, and coins on test networks have no known price. Such writes wait for confirmation with the note "value unknown", and only a part that has a price counts towards the limits. When confirmations are off (`CONFIRM_WRITES=false`), they are refused.
+- **Market buys on an exchange:** they pay whatever the sellers ask. They count with the current price and wait for confirmation with the note that they can take more. When confirmations are off, they are refused, so use limit orders.
+- **When it is checked:** when the write is queued, and again at current prices when it is confirmed. If the price can't be looked up at that moment, the write keeps waiting.
+- **What counts:** the full amount that leaves the wallet or the exchange account. A token approval counts as if the approved amount was spent. Swaps, bridges, and orders approve only the amount they need.
 - **What doesn't count:** network and bridge fees, and writes that report an error, even if their transaction still goes through later. Copies of web3agent that run at the same time don't see each other's spending.
 
 The limits catch mistakes. They don't stop an agent that wants to get around them: see [SECURITY.md](SECURITY.md#spending-limits).
