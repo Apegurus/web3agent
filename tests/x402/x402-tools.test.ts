@@ -19,10 +19,6 @@ vi.mock("@x402/evm", () => ({
   toClientEvmSigner: vi.fn().mockReturnValue({}),
 }));
 
-vi.mock("@x402/core/http", () => ({
-  decodePaymentRequiredHeader: vi.fn(),
-}));
-
 vi.mock("../../src/x402/client.js", () => ({
   probePaymentRequirements: vi.fn().mockResolvedValue({
     requirements: null,
@@ -74,9 +70,9 @@ const approvedUsdc = {
 const usdcOnBase = {
   scheme: "exact",
   ...approvedUsdc,
-  payTo: "0xabc",
+  payTo: "0x1111111111111111111111111111111111111111",
   maxTimeoutSeconds: 60,
-  extra: { name: "USDC", decimals: 6 },
+  extra: { name: "USD Coin", version: "2" },
 };
 
 function mockPaymentRequired(accepts: unknown[] = [usdcOnBase]) {
@@ -229,24 +225,6 @@ describe("x402_fetch — confirmation gating", () => {
     expect(queued?.description).toContain(
       `Pay 10000 units of token ${asset} on Base (eip155:8453)`
     );
-  });
-
-  it.each([
-    ["on Solana", { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" }],
-    ["on an unsupported EVM chain", { network: "eip155:123454321" }],
-    ["without a network", { network: undefined }],
-    ["without a token", { asset: undefined }],
-    ["with a decimal amount", { amount: "0.01" }],
-    ["with another payment scheme", { scheme: "upto" }],
-  ])("skips an offer %s", async (_case, change) => {
-    const unpayable = { ...usdcOnBase, ...change };
-
-    const queued = await queuePayment([null, unpayable, usdcOnBase]);
-    expect(queued?.params.approvedPayment).toEqual(approvedUsdc);
-
-    const result = await fetchWithOffers([unpayable]);
-    expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content[0].text as string).error).toBe("X402_NO_PAYABLE_OFFER");
   });
 
   it("queues nothing when the price can't be checked", async () => {

@@ -1,15 +1,15 @@
-import { decodePaymentRequiredHeader } from "@x402/core/http";
+import { x402HTTPClient } from "@x402/core/http";
 import { ExactEvmScheme, toClientEvmSigner } from "@x402/evm";
 import type { PaymentPolicy, PaymentRequired } from "@x402/fetch";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
-import { createPublicClient, createWalletClient, publicActions } from "viem";
+import { createPublicClient } from "viem";
 import type { LocalAccount } from "viem/accounts";
 import type { z } from "zod";
 import { getChainById } from "../chains/registry.js";
 import { getTransportForChain } from "../config/wallet-factory.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
 import { getActiveAccount } from "../wallet/persistence.js";
-import { x402ApprovedPaymentSchema } from "./schemas.js";
+import { type x402ApprovedPaymentSchema, x402PayableOfferSchema } from "./schemas.js";
 
 export type X402ClientResult = {
   client: x402Client;
@@ -26,7 +26,7 @@ function onlyApproved(approved: X402ApprovedPayment): PaymentPolicy {
   return (_version, offers) => {
     const matching = offers.filter(
       (offer) =>
-        x402ApprovedPaymentSchema.safeParse(offer).success &&
+        x402PayableOfferSchema.safeParse(offer).success &&
         offer.network === approved.network &&
         offer.asset.toLowerCase() === approved.asset.toLowerCase() &&
         BigInt(offer.amount) <= BigInt(approved.amount)
@@ -48,14 +48,11 @@ export function createX402Client(
     throw new Error(`[x402] Unsupported chain ID: ${chainId}`);
   }
 
-  const transport = getTransportForChain(chainId);
-  const publicClient = createPublicClient({ chain, transport });
+  const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
 
-  const account = getActiveAccount();
-  const walletClient = createWalletClient({ account, chain, transport }).extend(publicActions);
-
-  const localAccount = (walletClient.account ?? account) as LocalAccount;
-  const signer = toClientEvmSigner(localAccount, publicClient);
+  // Given signTransaction as well, x402 may also sign an unlimited token approval.
+  const { address, signTypedData } = getActiveAccount() as LocalAccount;
+  const signer = toClientEvmSigner({ address, signTypedData }, publicClient);
   const scheme = new ExactEvmScheme(signer);
 
   const client = new x402Client().register("eip155:*", scheme);
@@ -65,6 +62,7 @@ export function createX402Client(
   return { client, fetchWithPayment };
 }
 
+/** Requirements are null when no payment is needed. Throws when x402 can't read them. */
 export async function probePaymentRequirements(
   url: string,
   method = "GET",
@@ -85,23 +83,20 @@ export async function probePaymentRequirements(
     return { requirements: null, probeResponse: response };
   }
 
-  const headerValue = response.headers.get("PAYMENT-REQUIRED");
-  if (headerValue) {
-    try {
-      return { requirements: decodePaymentRequiredHeader(headerValue), probeResponse: response };
-    } catch (err: unknown) {
-      process.stderr.write(`[x402] Failed to decode PAYMENT-REQUIRED header: ${err}\n`);
-    }
-  }
-
+  // The body matters only in version 1. Without a readable one, the parser below throws.
+  const responseBody: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
   try {
-    const text = await response.clone().text();
-    if (text) {
-      return { requirements: JSON.parse(text) as PaymentRequired, probeResponse: response };
-    }
-  } catch (err: unknown) {
-    process.stderr.write(`[x402] Failed to parse 402 response body from ${url}: ${err}\n`);
+    // The parser that x402 uses when it pays, so both read the same offers
+    const requirements = new x402HTTPClient(new x402Client()).getPaymentRequiredResponse(
+      (name) => response.headers.get(name),
+      responseBody
+    );
+    return { requirements, probeResponse: response };
+  } catch (e: unknown) {
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new Error(`${url} asks for a payment, but not in a form x402 can read: ${reason}`);
   }
-
-  return { requirements: null, probeResponse: response };
 }

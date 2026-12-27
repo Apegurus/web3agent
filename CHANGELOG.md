@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Classified the fully bundled Uniswap v4 SDK closure as build-only dependencies so clean npm consumers no longer install the Uniswap and Hardhat package trees.
 - **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
-- `x402_fetch` pays only what was approved: the token, network, and amount shown, or less. When the price can't be checked or none of the offers can be paid, it returns an error instead of asking for approval. A payment queued by an earlier version must be requested again.
+- `x402_fetch` pays only what was approved: the token, network, and amount shown, or less. When the price can't be checked or none of the offers can be paid, it returns an error instead of asking for approval.
+- x402 payments don't sign token approvals for the server to submit. If a Permit2 payment fails for lack of an allowance, approve the token for Permit2 first.
+- `x402_check_requirements` and `probePaymentRequirements` report an error when x402 can't read the server's payment request. Before, they said that no payment was needed.
 - `list_supported_chains` lists the chains with built-in swaps or orders. Optimism, Mode, Celo, and Gnosis are no longer among them.
 - The Vercel AI SDK starter uses AI SDK 7. Its default models, which their providers have switched off, are replaced by current ones.
 

@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { PaymentRequired } from "@x402/fetch";
 import { formatUnits } from "viem";
 import { getChainById } from "../../chains/registry.js";
 import { getConfig } from "../../config/env.js";
@@ -21,7 +22,7 @@ import {
   createX402Client,
   probePaymentRequirements,
 } from "../../x402/client.js";
-import { x402ApprovedPaymentSchema } from "../../x402/schemas.js";
+import { x402ApprovedPaymentSchema, x402PayableOfferSchema } from "../../x402/schemas.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import {
   x402CheckRequirementsSchema,
@@ -45,13 +46,15 @@ const x402CheckRequirements = createToolHandler(
   "X402_ERROR"
 );
 
-/** Returns the first offer this wallet can pay, because that is the one it will pay. */
-function findPayableOffer(offers: unknown): X402ApprovedPayment | undefined {
-  if (!Array.isArray(offers)) return undefined;
-  for (const offer of offers) {
-    const payment = x402ApprovedPaymentSchema.safeParse(offer).data;
-    if (payment && offer.scheme === "exact" && getChainById(getPaymentChainId(payment))) {
-      return payment;
+/** Returns the first offer that x402 can pay from this wallet. */
+function findPayableOffer(requirements: PaymentRequired): X402ApprovedPayment | undefined {
+  const { x402Version, accepts } = requirements;
+  // The client pays version 2 only, and x402 fails on a list with an empty entry
+  if (x402Version !== 2 || !Array.isArray(accepts) || !accepts.every(Boolean)) return undefined;
+  for (const offer of accepts) {
+    const payable = x402PayableOfferSchema.safeParse(offer).data;
+    if (payable && getChainById(getPaymentChainId(payable))) {
+      return x402ApprovedPaymentSchema.parse(payable);
     }
   }
   return undefined;
@@ -91,11 +94,11 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
       });
     }
 
-    const approvedPayment = findPayableOffer(requirements.accepts);
+    const approvedPayment = findPayableOffer(requirements);
     if (!approvedPayment) {
       return formatToolError(
         "X402_NO_PAYABLE_OFFER",
-        `${url} asks for a payment, but none of its offers is an exact amount of a token on a supported EVM chain. x402_check_requirements shows the offers.`
+        `${url} asks for a payment that web3agent can't make. It pays exact token amounts on supported EVM chains with x402 version 2. x402_check_requirements shows the offers.`
       );
     }
 
