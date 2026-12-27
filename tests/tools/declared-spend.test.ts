@@ -112,8 +112,13 @@ const CASES: [tool: string, input: Record<string, unknown>, spend: Spend][] = [
   ],
   [
     "evm_write_contract",
-    { chainId: 8453, contractAddress: SOMEONE, functionName: "run", value: "0.02" },
+    { chainId: 8453, contractAddress: SOMEONE, functionName: "run" },
     UNKNOWN_SPEND,
+  ],
+  [
+    "evm_write_contract",
+    { chainId: 8453, contractAddress: SOMEONE, functionName: "run", value: "0.02" },
+    { ...tokenSpend(8453, zeroAddress, "20000000000000000"), partial: true } as Spend,
   ],
   ["evm_sign_message", { message: "Hello" }, UNKNOWN_SPEND],
   [

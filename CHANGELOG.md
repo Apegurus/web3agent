@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
 - The spending limits check every write, when it is queued and again when it is confirmed. Before, they missed exchange withdrawals and transfers.
 - A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because of the known issues in 0.6.3, you can turn them on again.
-- Token approvals count as spent, and orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
+- Token approvals count as spent, and so do coins that a contract call sends along. Orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
 - Swaps, bridges, and orders that web3agent sends itself approve only the amount they need. Before, Orbs swaps and orders and LI.FI bridges approved an unlimited amount. Those approvals stay until you revoke them, for example with `evm_approve_token_spending` and the amount 0.
 - `orbs_place_order`, `orbs_place_twap`, `orbs_place_limit`, and their SDK functions no longer have the option `exactApproval`, because they always approve the exact amount. The versions that prepare an order for another wallet keep it.
 - Token amounts have to be whole numbers in the token's smallest unit. Before, some tools also took hexadecimal numbers.

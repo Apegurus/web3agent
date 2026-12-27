@@ -105,6 +105,7 @@ return executeWrite({
 ```
 
 - `tokenSpend()` — tokens leave the wallet, or someone gets an allowance for them
+- `{ kind: "tokens", chainId, amounts, partial: true }` — these tokens leave the wallet, and it can move more, but nobody can say how much
 - `NO_SPEND` — network fees at most
 - `UNKNOWN_SPEND` — it can move funds, but nobody can say how much. The approval then shows "value unknown", so use it instead of guessing
 

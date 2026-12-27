@@ -16,8 +16,16 @@ export type Spend =
   | { kind: "none" }
   /** It can move funds, but nobody can say how much. */
   | { kind: "unknown" }
-  /** Tokens in their smallest units. The zero address stands for the chain's own coin. */
-  | { kind: "tokens"; chainId: number; amounts: { token: string; amount: string }[] }
+  /**
+   * Tokens in their smallest units. The zero address stands for the chain's own coin. `partial`
+   * means it can move other funds as well, but nobody can say how much.
+   */
+  | {
+      kind: "tokens";
+      chainId: number;
+      amounts: { token: string; amount: string }[];
+      partial?: boolean;
+    }
   /** Part of an exchange balance. `uncapped` means the amount is only what it takes right now. */
   | { kind: "asset"; asset: string; amount: number; uncapped?: boolean };
 
@@ -106,7 +114,7 @@ async function quoteTokens(spend: Extract<Spend, { kind: "tokens" }>): Promise<S
   const coins = parts.filter((part) => isNativeToken(part.token));
   const coinAmount = coins.reduce((sum, part) => sum + part.amount, 0n);
   const priced = parts.filter((part) => part.usd !== null).map((part) => part.token);
-  const partlyUnknown = priced.length < parts.length;
+  const partlyUnknown = spend.partial === true || priced.length < parts.length;
   const amounts = parts.map((part) => part.text).join(" and ");
   const value = describeValue(knownUsd, partlyUnknown);
   return {

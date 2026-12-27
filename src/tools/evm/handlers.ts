@@ -710,19 +710,22 @@ export async function evmMulticall(params: Record<string, unknown>): Promise<Cal
 }
 
 export async function evmWriteContract(params: Record<string, unknown>): Promise<CallToolResult> {
-  const v = validateInput(evmWriteContractSchema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_WRITE_CONTRACT_ERROR", async () => {
+    const v = validateInput(evmWriteContractSchema, params);
+    if (!v.success) return v.error;
 
-  const { contractAddress, functionName, args = [], value } = v.data;
-  const chainId = resolveToolChainId(v.data.chainId);
-  const sent = value ? `, sending ${value} native tokens` : "";
+    const { contractAddress, functionName, args = [], value } = v.data;
+    const chainId = resolveToolChainId(v.data.chainId);
+    const coins = [{ token: zeroAddress, amount: parseEther(value ?? "0").toString() }];
 
-  return executeWrite({
-    toolName: "evm_write_contract",
-    description: `Write contract function ${functionName} on ${contractAddress} (${getChainName(chainId)}) with ${showInApproval(args)}${sent}`,
-    params: { ...v.data, chainId },
-    executor: executeWriteContractNow,
-    spend: UNKNOWN_SPEND,
+    return executeWrite({
+      toolName: "evm_write_contract",
+      description: `Write contract function ${functionName} on ${contractAddress} (${getChainName(chainId)}) with ${showInApproval(args)}`,
+      params: { ...v.data, chainId },
+      executor: executeWriteContractNow,
+      // Whatever it sends along, the contract can also take tokens that it may spend
+      spend: value ? { kind: "tokens", chainId, amounts: coins, partial: true } : UNKNOWN_SPEND,
+    });
   });
 }
 

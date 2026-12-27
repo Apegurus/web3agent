@@ -92,6 +92,17 @@ describe("quoteSpend", () => {
     });
   });
 
+  it("knows that a contract can take more than what is sent along", async () => {
+    const amounts = [{ token: zeroAddress, amount: "10000000000000000" }];
+    expect(await quoteSpend({ kind: "tokens", chainId: BASE, amounts, partial: true })).toEqual({
+      usd: null,
+      knownUsd: 30,
+      priced: [zeroAddress],
+      native: { chainId: BASE, amount: "10000000000000000", usd: 30 },
+      text: "0.01 ETH on Base, about $30.00 plus an unknown value",
+    });
+  });
+
   it.each([
     ["has no price", async () => null],
     ["can't be priced right now", async () => Promise.reject(new Error("offline"))],
