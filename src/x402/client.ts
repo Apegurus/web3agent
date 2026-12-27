@@ -1,13 +1,12 @@
-import { x402HTTPClient } from "@x402/core/http";
-import { ExactEvmScheme, toClientEvmSigner } from "@x402/evm";
+import { MAX_CONTROL_PLANE_RESPONSE_BYTES, readLimitedText, x402HTTPClient } from "@x402/core/http";
+import { ExactEvmScheme } from "@x402/evm";
 import type { PaymentPolicy, PaymentRequired } from "@x402/fetch";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
-import { createPublicClient } from "viem";
 import type { LocalAccount } from "viem/accounts";
 import type { z } from "zod";
 import { getChainById } from "../chains/registry.js";
-import { getTransportForChain } from "../config/wallet-factory.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
+import { parseJsonText } from "../utils/tool-results.js";
 import { getActiveAccount } from "../wallet/persistence.js";
 import { type x402ApprovedPaymentSchema, x402PayableOfferSchema } from "./schemas.js";
 
@@ -43,17 +42,14 @@ export function createX402Client(
   chainId: number,
   approved?: X402ApprovedPayment
 ): X402ClientResult {
-  const chain = getChainById(chainId);
-  if (!chain) {
+  if (!getChainById(chainId)) {
     throw new Error(`[x402] Unsupported chain ID: ${chainId}`);
   }
 
-  const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
-
-  // Given signTransaction as well, x402 may also sign an unlimited token approval.
+  // Just enough to sign a payment. If x402 could also read the chain or sign transactions, it would
+  // sign token approvals for a server that asks for them.
   const { address, signTypedData } = getActiveAccount() as LocalAccount;
-  const signer = toClientEvmSigner({ address, signTypedData }, publicClient);
-  const scheme = new ExactEvmScheme(signer);
+  const scheme = new ExactEvmScheme({ address, signTypedData });
 
   const client = new x402Client().register("eip155:*", scheme);
   if (approved) client.setSpendControls(false).registerPolicy(onlyApproved(approved));
@@ -83,16 +79,12 @@ export async function probePaymentRequirements(
     return { requirements: null, probeResponse: response };
   }
 
-  // The body matters only in version 1. Without a readable one, the parser below throws.
-  const responseBody: unknown = await response
-    .clone()
-    .json()
-    .catch(() => undefined);
   try {
-    // The parser that x402 uses when it pays, so both read the same offers
+    // The reader and the parser that x402 uses when it pays, so both see the same offers
+    const text = await readLimitedText(response.clone(), MAX_CONTROL_PLANE_RESPONSE_BYTES);
     const requirements = new x402HTTPClient(new x402Client()).getPaymentRequiredResponse(
       (name) => response.headers.get(name),
-      responseBody
+      parseJsonText(text)
     );
     return { requirements, probeResponse: response };
   } catch (e: unknown) {
