@@ -206,7 +206,11 @@ describe("x402_fetch — confirmation gating", () => {
 
     confirmationQueue.enabled = originalEnabled;
 
-    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(137);
+    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(137, {
+      network: "eip155:137",
+      asset: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+      amount: "10000",
+    });
   });
 
   it("falls back to wallet chainId when payment network is malformed", async () => {
@@ -241,6 +245,39 @@ describe("x402_fetch — confirmation gating", () => {
 
     confirmationQueue.enabled = originalEnabled;
 
-    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(8453);
+    expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(
+      8453,
+      expect.objectContaining({ network: "badformat" })
+    );
+  });
+
+  it("shows and approves the first offer this wallet can pay", async () => {
+    const { probePaymentRequirements } = await import("../../src/x402/client.js");
+    const requirements = mockPaymentRequired();
+    const [baseOffer] = requirements.accepts;
+    vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
+      requirements: {
+        ...requirements,
+        accepts: [
+          { ...baseOffer, network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: "7" },
+          baseOffer,
+        ],
+      },
+      probeResponse: new Response("", { status: 402 }),
+      // biome-ignore lint/suspicious/noExplicitAny: mock object for testing
+    } as any);
+    const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
+    const tool = getX402ToolDefinitions().find((t) => t.name === "x402_fetch") as ToolDefinition;
+
+    const result = await tool.handler({ url: "https://example.com/api" });
+
+    const { id } = JSON.parse(result.content[0].text as string);
+    const queued = confirmationQueue.list().find((operation) => operation.id === id);
+    expect(queued?.description).toContain("Pay 10000 on eip155:8453");
+    expect(queued?.params.approvedPayment).toEqual({
+      network: "eip155:8453",
+      asset: baseOffer.asset,
+      amount: "10000",
+    });
   });
 });

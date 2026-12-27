@@ -11,7 +11,12 @@ import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";
 import { getWalletState } from "../../wallet/persistence.js";
-import { createX402Client, probePaymentRequirements } from "../../x402/client.js";
+import {
+  type X402ApprovedPayment,
+  createX402Client,
+  probePaymentRequirements,
+} from "../../x402/client.js";
+import { x402ApprovedPaymentSchema } from "../../x402/schemas.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import {
   x402CheckRequirementsSchema,
@@ -40,8 +45,9 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
   if (!v.success) return v.error;
   const { url, method, headers } = v.data;
 
-  let paymentDescription: string;
+  let paymentDescription = `Fetch ${url} (may require payment)`;
   let paymentChainId: number | null = null;
+  let approvedPayment: X402ApprovedPayment | undefined;
   try {
     const { requirements, probeResponse } = await probePaymentRequirements(
       url,
@@ -58,16 +64,20 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
         paymentMade: false,
       });
     }
-    const firstAccept = requirements.accepts?.[0];
-    const amount = firstAccept?.amount ?? "unknown";
-    const network = firstAccept?.network ?? "unknown network";
+    // Quote the first offer this wallet can pay, because that is the one it pays.
+    const offer =
+      requirements.accepts?.find((o) => o.scheme === "exact" && o.network.startsWith("eip155:")) ??
+      requirements.accepts?.[0];
+    const amount = offer?.amount ?? "unknown";
+    const network = offer?.network ?? "unknown network";
+    approvedPayment = x402ApprovedPaymentSchema.safeParse(offer).data;
     paymentDescription = `Pay ${amount} on ${network} to access ${url}`;
 
     // Estimate USD value from x402 payment requirements.
     // amount is in the payment token's smallest units (e.g., 1000000 = 1 USDC).
     // asset is the token contract address, network is CAIP-2 format "eip155:{chainId}".
-    const asset = firstAccept?.asset;
-    const networkStr = firstAccept?.network;
+    const asset = offer?.asset;
+    const networkStr = offer?.network;
     const rawChainId = typeof networkStr === "string" ? Number(networkStr.split(":")[1]) : null;
     paymentChainId =
       typeof rawChainId === "number" && Number.isFinite(rawChainId) ? rawChainId : null;
@@ -88,13 +98,15 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
       }
     }
   } catch (e: unknown) {
-    paymentDescription = `Fetch ${url} (may require payment)`;
+    process.stderr.write(`[x402] Could not check the payment before queueing it: ${e}\n`);
   }
 
   return executeWrite({
     toolName: "x402_fetch",
     description: paymentDescription,
-    params: toExecutorParams(x402FetchExecutorSchema.parse({ ...v.data, paymentChainId })),
+    params: toExecutorParams(
+      x402FetchExecutorSchema.parse({ ...v.data, paymentChainId, approvedPayment })
+    ),
     executor: executeFetchNow,
     riskLevel: "financial",
   });
@@ -108,11 +120,12 @@ async function executeFetchNow(params: Record<string, unknown>): Promise<CallToo
       body,
       headers,
       paymentChainId,
+      approvedPayment,
     } = x402FetchExecutorSchema.parse(params);
 
     const walletState = getWalletState();
     const chainId = paymentChainId ?? walletState.chainId ?? 8453;
-    const { fetchWithPayment } = createX402Client(chainId);
+    const { fetchWithPayment } = createX402Client(chainId, approvedPayment);
 
     const response = await fetchWithPayment(url, {
       method,
