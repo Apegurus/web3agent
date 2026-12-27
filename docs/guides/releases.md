@@ -34,7 +34,7 @@ exist.
 ## Release flow
 
 1. Bump the stable source version before the first merge for the next release and
-   update every version surface enforced by `tests/config/distribution-config.test.ts`.
+   update every version surface enforced by `tests/config/release-version.test.ts`.
 2. Merge feature and release-preparation PRs into `develop`.
 3. Verify `web3agent@develop` resolves to the commit-addressed prerelease and its
    provenance identifies the merged commit.
