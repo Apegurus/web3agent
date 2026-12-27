@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VERSION } from "../../src/version.js";
 import { ConfirmationQueueManager, registerExecutor } from "../../src/wallet/confirmation.js";
 
 vi.mock("../../src/wallet/audit.js", () => ({
@@ -186,6 +187,7 @@ describe("confirmation queue", () => {
         [
           {
             id: "legacy-ccxt-op",
+            version: VERSION,
             type: "ccxt_private_write",
             description: "Legacy CCXT write",
             params: {
@@ -213,40 +215,33 @@ describe("confirmation queue", () => {
     expect(rewritten).toEqual([]);
   });
 
-  it("emits EXPIRED audit for TTL-dropped entries when loading persisted queue", async () => {
+  it.each([
+    ["is past its TTL", { version: VERSION, createdAt: new Date(Date.now() - 60 * 60 * 1000) }],
+    ["comes from another version", { version: "0.6.3", createdAt: new Date() }],
+    ["names no version", { createdAt: new Date() }],
+  ])("expires a saved operation that %s", async (_case, saved) => {
     const { appendAuditLog: appendAuditLogMock } = await import("../../src/wallet/audit.js");
     const mocked = vi.mocked(appendAuditLogMock);
     mocked.mockClear();
+    registerExecutor("saved-swap", noopExecutor);
+    const pendingOpsPath = join(tempHome, ".web3agent", "pending-ops.json");
+    const operation = {
+      id: "saved-op",
+      type: "saved-swap",
+      description: "Saved swap",
+      params: { amount: "1" },
+      ttlMs: 30 * 60 * 1000,
+      riskLevel: "financial",
+    };
+    await writeFile(pendingOpsPath, JSON.stringify([{ ...operation, ...saved }]));
 
-    const pendingOpsDir = join(tempHome, ".web3agent");
-    const pendingOpsPath = join(pendingOpsDir, "pending-ops.json");
-    await mkdir(pendingOpsDir, { recursive: true });
-    await writeFile(
-      pendingOpsPath,
-      JSON.stringify(
-        [
-          {
-            id: "ttl-expired-op",
-            type: "swap",
-            description: "Stale swap",
-            params: { amount: "1" },
-            createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), // 1 hour ago
-            ttlMs: 30 * 60 * 1000, // 30 min TTL — already expired
-            riskLevel: "financial",
-          },
-        ],
-        null,
-        2
-      )
-    );
+    expect(await queue.loadQueue()).toBe(0);
 
-    await queue.loadQueue();
     await queue.flushPendingPersists();
-
-    const expiredCalls = mocked.mock.calls.filter(
-      ([entry]) => entry.action === "EXPIRED" && entry.operationId === "ttl-expired-op"
-    );
-    expect(expiredCalls).toHaveLength(1);
+    expect(JSON.parse(await readFile(pendingOpsPath, "utf-8"))).toEqual([]);
+    expect(mocked.mock.calls).toEqual([
+      [expect.objectContaining({ action: "EXPIRED", operationId: "saved-op" })],
+    ]);
   });
 
   it("flushPendingPersists terminates even when persistQueue fails with a concurrent re-schedule", async () => {

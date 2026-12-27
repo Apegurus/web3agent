@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PendingOperation } from "../types/wallet.js";
 import { atomicWriteJson } from "../utils/atomic-write.js";
+import { VERSION } from "../version.js";
 
 export interface SerializedPendingOperation {
   id: string;
@@ -15,6 +16,8 @@ export interface SerializedPendingOperation {
   walletAddress?: string;
   riskLevel?: PendingOperation["riskLevel"];
   executionState?: "claimed";
+  /** The web3agent version that queued it. Files from before 0.7.0 don't have it. */
+  version?: string;
 }
 
 function getPendingOpsPath(): string {
@@ -41,6 +44,7 @@ export async function writePendingOperations(
     ttlMs: operation.ttlMs,
     walletAddress: operation.walletAddress,
     riskLevel: operation.riskLevel,
+    version: VERSION,
     ...(claimedIds.has(operation.id) ? { executionState: "claimed" as const } : {}),
   }));
   await atomicWriteJson(getPendingOpsPath(), serialized);

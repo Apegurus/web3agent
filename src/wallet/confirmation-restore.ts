@@ -1,4 +1,5 @@
 import type { OperationExecutor, PendingOperation } from "../types/wallet.js";
+import { VERSION } from "../version.js";
 import { appendAuditLog } from "./audit.js";
 import { readPendingOperations } from "./confirmation-persistence.js";
 
@@ -35,7 +36,9 @@ export async function restorePendingOperations(
     }
 
     const createdAt = new Date(serialized.createdAt);
-    if (now - createdAt.getTime() > serialized.ttlMs) {
+    const isTooOld = now - createdAt.getTime() > serialized.ttlMs;
+    // Another version may read the saved values differently from what was shown for approval
+    if (isTooOld || serialized.version !== VERSION) {
       droppedEntries = true;
       appendAuditLog({
         action: "EXPIRED",
