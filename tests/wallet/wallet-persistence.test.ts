@@ -1,11 +1,12 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletState } from "../../src/types/wallet.js";
 
-const TEST_HOME = join(process.cwd(), "tests/tmp/home-wallet");
+const TEST_HOME = mkdtempSync(join(tmpdir(), "web3agent-wallet-"));
 const VALID_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const TEST_ACCOUNT = privateKeyToAccount(VALID_PRIVATE_KEY);
 const TEST_STATE = {

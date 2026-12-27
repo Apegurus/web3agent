@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const TEST_DIR = join(process.cwd(), "tests/tmp/host-writers");
+const TEST_DIR = mkdtempSync(join(tmpdir(), "web3agent-writers-"));
 
 describe("config writers", () => {
   beforeEach(async () => {

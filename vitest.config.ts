@@ -8,6 +8,8 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["tests/**/*.test.ts"],
+    globalSetup: ["tests/run-folder.ts"],
+    setupFiles: ["tests/setup.ts"],
     // Many tests load the whole server, which takes a while on a busy machine
     testTimeout: 60_000,
     hookTimeout: 60_000,
