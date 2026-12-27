@@ -5,17 +5,20 @@ import { confirmationQueue } from "../../src/wallet/confirmation.js";
 import { createX402Client } from "../../src/x402/client.js";
 
 // Real x402 client and real signing with a throwaway key. Only the server and the chain are fake.
-const wallet = vi.hoisted(() => ({ signTransaction: vi.fn() }));
+const wallet = vi.hoisted(() => ({ signTransaction: vi.fn(), signTypedData: vi.fn() }));
 vi.mock("../../src/wallet/persistence.js", async () => {
   const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts");
-  const account = { ...privateKeyToAccount(generatePrivateKey()), ...wallet };
+  const key = privateKeyToAccount(generatePrivateKey());
+  wallet.signTypedData.mockImplementation(key.signTypedData);
+  const account = { ...key, ...wallet };
   return {
     getActiveAccount: () => account,
     getWalletState: () => ({ mode: "private-key", address: account.address, chainId: 8453 }),
   };
 });
+// Every read gives zero. A client that can read the chain would find no allowance and sign one.
 vi.mock("../../src/config/wallet-factory.js", () => ({
-  getTransportForChain: () => custom({ request: async () => "0x0" }),
+  getTransportForChain: () => custom({ request: async () => `0x${"0".repeat(64)}` }),
 }));
 vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({}) }));
 vi.mock("../../src/policy/config.js", () => ({ resolvePolicy: () => ({ enabled: false }) }));
@@ -64,6 +67,7 @@ async function callTool(name: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe("x402 payment", () => {
@@ -116,19 +120,22 @@ describe("x402 payment", () => {
     expect(large).toEqual([]);
   });
 
-  it("signs no token approval when the server offers to submit one", async () => {
-    const request = {
-      ...paymentRequest(permit2Offer),
-      extensions: { erc20ApprovalGasSponsoring: { info: {}, schema: {} } },
-    };
-    const payments = startServer(askForPayment(request));
+  it.each(["erc20ApprovalGasSponsoring", "eip2612GasSponsoring"])(
+    "signs nothing but the payment when the server offers %s",
+    async (extension) => {
+      const extensions = { [extension]: { info: {}, schema: {} } };
+      const payments = startServer(askForPayment({ ...paymentRequest(permit2Offer), extensions }));
 
-    await createX402Client(8453, approved).fetchWithPayment(PAID_URL);
+      await createX402Client(8453, approved).fetchWithPayment(PAID_URL);
 
-    expect(payments).toHaveLength(1);
-    expect(payments[0].amount).toBe("10000");
-    expect(wallet.signTransaction).not.toHaveBeenCalled();
-  });
+      // The payment repeats the server's offer. A signed approval would be added there.
+      expect(payments).toEqual([{ amount: "10000", extensions }]);
+      expect(wallet.signTypedData.mock.calls.map(([data]) => data.primaryType)).toEqual([
+        "PermitWitnessTransferFrom",
+      ]);
+      expect(wallet.signTransaction).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("x402 tools", () => {
@@ -153,7 +160,9 @@ describe("x402 tools", () => {
     ["without a network", { network: undefined }],
     ["without a token", { asset: undefined }],
     ["with a decimal amount", { amount: "0.01" }],
+    ["with an amount above 256 bits", { amount: (2n ** 256n).toString() }],
     ["without a recipient", { payTo: undefined }],
+    ["with a recipient that starts with 0X", { payTo: offer.payTo.toUpperCase() }],
     ["without a time limit", { maxTimeoutSeconds: undefined }],
     ["with a time limit in text", { maxTimeoutSeconds: "60" }],
     ["without transfer details", { extra: undefined }],
@@ -188,6 +197,11 @@ describe("x402 tools", () => {
     ["nothing readable", "Subscribe first", undefined],
     ["a broken header", "{}", "%%%"],
     ["a version 2 request outside the header", JSON.stringify(paymentRequest(offer)), undefined],
+    [
+      "more text than x402 reads",
+      " ".repeat(2 ** 20 + 1),
+      btoa(JSON.stringify(paymentRequest(offer))),
+    ],
   ])("reports an error when a 402 has %s", async (_case, body, header) => {
     const headers = header ? { "PAYMENT-REQUIRED": header } : undefined;
     const payments = startServer(new Response(body, { status: 402, headers }));
@@ -197,7 +211,7 @@ describe("x402 tools", () => {
     expect(await callTool("x402_fetch")).toEqual({ error: "X402_FETCH_ERROR", message });
     expect(payments).toEqual([]);
     await expect(createX402Client(8453, approved).fetchWithPayment(PAID_URL)).rejects.toThrow(
-      "Failed to parse payment requirements"
+      /Failed to parse payment requirements|body too large/
     );
   });
 
