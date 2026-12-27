@@ -5,6 +5,7 @@ import {
   hexSchema,
   required,
   tokenAmountSchema,
+  tokenUnits,
 } from "./common.js";
 
 export const orbsGetQuoteSchema = tokenAmountSchema.extend({
@@ -31,7 +32,7 @@ export const orbsPrepareSwapIntentSchema = orbsGetQuoteSchema.extend({
 export const orbsGetRequiredApprovalsSchema = z.object({
   chainId: chainIdOptionalSchema,
   fromToken: z.string(required("fromToken")).describe("Source token address"),
-  fromAmount: z.string(required("fromAmount")).describe("Amount in smallest token units"),
+  fromAmount: tokenUnits("fromAmount").describe("Amount in smallest token units"),
   account: addressSchema.describe("User wallet address"),
   mode: z
     .enum(["swap", "order"])
@@ -72,8 +73,7 @@ const exactApprovalSchema = z
 // spotOrderParamsSchema in src/orbs/spot-prepare.ts supports it for programmatic SDK use.
 export const orbsPlaceOrderSchema = tokenAmountSchema.extend({
   chainId: chainIdOptionalSchema,
-  fromMaxAmount: z
-    .string()
+  fromMaxAmount: tokenUnits("fromMaxAmount")
     .optional()
     .describe("Total input amount for chunked orders (defaults to fromAmount for single orders)"),
   epoch: z
@@ -81,16 +81,13 @@ export const orbsPlaceOrderSchema = tokenAmountSchema.extend({
     .optional()
     .describe("Seconds between chunk fills (0 for single, 60 default for chunked)"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
-  outputLimit: z
-    .string()
+  outputLimit: tokenUnits("outputLimit")
     .optional()
     .describe("Minimum output per chunk in output token units (0 = market order)"),
-  outputTriggerLower: z
-    .string()
+  outputTriggerLower: tokenUnits("outputTriggerLower")
     .optional()
     .describe("Lower trigger price per chunk for stop-loss orders"),
-  outputTriggerUpper: z
-    .string()
+  outputTriggerUpper: tokenUnits("outputTriggerUpper")
     .optional()
     .describe("Upper trigger price per chunk for take-profit orders"),
   start: z.number().optional().describe("Order start time as Unix timestamp (default: now)"),
@@ -123,9 +120,7 @@ export const orbsPrepareTwapIntentSchema = orbsPlaceTwapSchema.extend({
 
 export const orbsPlaceLimitSchema = tokenAmountSchema.extend({
   chainId: chainIdOptionalSchema,
-  toMinAmount: z
-    .string(required("toMinAmount"))
-    .describe("Minimum output amount in smallest token units"),
+  toMinAmount: tokenUnits("toMinAmount").describe("Minimum output amount in smallest token units"),
   expiry: z.number().optional().describe("Order expiry in seconds from now (default 86400 = 24h)"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
 });

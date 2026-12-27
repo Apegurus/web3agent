@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Token approvals count as spent, and orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
 - Swaps, bridges, and orders that web3agent sends itself approve only the amount they need. Before, Orbs swaps and orders and LI.FI bridges approved an unlimited amount. Those approvals stay until you revoke them, for example with `evm_approve_token_spending` and the amount 0.
 - `orbs_place_order`, `orbs_place_twap`, `orbs_place_limit`, and their SDK functions no longer have the option `exactApproval`, because they always approve the exact amount. The versions that prepare an order for another wallet keep it.
-- Token amounts of a write have to be whole numbers in the token's smallest unit. Before, some tools also took hexadecimal numbers.
+- Token amounts have to be whole numbers in the token's smallest unit. Before, some tools also took hexadecimal numbers.
 - `x402_fetch` pays only what was approved: the token, network, and amount shown, or less. When the price can't be checked or none of the offers can be paid, it returns an error instead of asking for approval.
 - x402 payments don't sign token approvals for the server to submit. If a Permit2 payment fails for lack of an allowance, approve the token for Permit2 first.
 - `x402_check_requirements` and `probePaymentRequirements` report an error when x402 can't read the server's payment request. Before, they said that no payment was needed.

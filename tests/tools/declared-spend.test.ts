@@ -226,6 +226,39 @@ describe("tools that write", () => {
     expect(vi.mocked(executeWrite).mock.calls).toMatchObject([[{ toolName: name, spend }]]);
   });
 
+  it.each([
+    ["evm_transfer_erc20", evmTransfer, ["amount"]],
+    ["evm_approve_token_spending", { ...evmTransfer, spenderAddress: SOMEONE }, ["amount"]],
+    ["lifi_execute_bridge", { ...orbsOrder, fromChainId: 8453, toChainId: 1 }, ["fromAmount"]],
+    ["zeroex_swap", { ...orbsOrder, chainId: 4663 }, ["fromAmount"]],
+    ["orbs_swap", orbsOrder, ["fromAmount"]],
+    ["orbs_place_order", orbsOrder, ["fromAmount", "fromMaxAmount", "outputLimit"]],
+    ["orbs_place_order", orbsOrder, ["outputTriggerLower", "outputTriggerUpper"]],
+    ["orbs_place_limit", { ...orbsOrder, toMinAmount: "1" }, ["fromAmount", "toMinAmount"]],
+    ["orbs_place_twap", { ...orbsOrder, chunks: 4, fillDelay: 60 }, ["fromAmount"]],
+    ["erc8183_set_budget", job, ["amount"]],
+    ["erc8183_fund_job", job, ["expectedBudget"]],
+    ["acp_create_job", newJob, ["budget"]],
+    ["acp_set_budget", job, ["amount"]],
+    ["acp_fund_job", job, ["amount"]],
+    ["orbs_get_required_approvals", { ...orbsOrder, account: WALLET }, ["fromAmount"]],
+    [
+      "lifi_prepare_bridge_intent",
+      { ...orbsOrder, fromChainId: 8453, toChainId: 1, account: WALLET },
+      ["fromAmount", "approvalAmount"],
+    ],
+  ])("%s takes amounts only in smallest units (case %#)", async (name, input, amounts) => {
+    for (const field of amounts) {
+      for (const amount of ["1.5", "0x64", "-1", "1e3", ""]) {
+        const { structuredContent } = await runtime.invokeTool(name, { ...input, [field]: amount });
+        expect(structuredContent).toMatchObject({
+          error: { code: "INVALID_PARAMS", message: expect.stringContaining(field) },
+        });
+      }
+    }
+    expect(executeWrite).not.toHaveBeenCalled();
+  });
+
   it("says who gets collected Uniswap fees", async () => {
     await runtime.invokeTool("uniswap_v4_collect_fees", { ...collectFees, recipient: SOMEONE });
     expect(vi.mocked(executeWrite).mock.calls[0][0].description).toContain(`paying ${SOMEONE}`);

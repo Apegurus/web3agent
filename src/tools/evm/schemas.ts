@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chainIdOptionalSchema, required } from "../../api/schemas/common.js";
+import { chainIdOptionalSchema, required, tokenUnits } from "../../api/schemas/common.js";
 
 export const evmGetBalanceSchema = z.object({
   address: z.string(required("address")).describe("Wallet address or ENS name"),
@@ -106,14 +106,14 @@ export const evmTransferNativeSchema = z.object({
 export const evmTransferErc20Schema = z.object({
   tokenAddress: z.string(required("tokenAddress")).describe("ERC-20 token address"),
   to: z.string(required("to")).describe("Recipient address or ENS name"),
-  amount: z.string(required("amount")).describe("Token amount in smallest units (wei-equivalent)"),
+  amount: tokenUnits("amount").describe("Token amount in smallest units (wei-equivalent)"),
   chainId: chainIdOptionalSchema,
 });
 
 export const evmApproveTokenSchema = z.object({
   tokenAddress: z.string(required("tokenAddress")).describe("ERC-20 token address"),
   spenderAddress: z.string(required("spenderAddress")).describe("Spender address or ENS name"),
-  amount: z.string(required("amount")).describe("Raw token allowance amount"),
+  amount: tokenUnits("amount").describe("Raw token allowance amount"),
   chainId: chainIdOptionalSchema,
 });
 
