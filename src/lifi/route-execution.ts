@@ -7,7 +7,7 @@ import { createPublicClientForRuntimeChain } from "../operations/chain-access.js
 import { assertAddress, assertHex } from "../operations/validation.js";
 import { isNativeTokenAddress } from "../orbs/liquidity-hub.js";
 import { getActiveAccount } from "../wallet/persistence.js";
-import { ensureLifiInitialized, withLifiExecutionAccount } from "./config.js";
+import { ensureLifiInitialized, loadLifiChains, withLifiExecutionAccount } from "./config.js";
 import { assertTrustedLifiRoute } from "./route-authority.js";
 
 export type LifiRoute = ReturnType<typeof convertQuoteToRoute>;
@@ -178,6 +178,7 @@ export async function executeLifiRoute(
 ): Promise<{ readonly status: "completed"; readonly message: string }> {
   return withLifiExecutionAccount(params.account, async () => {
     requireLifiAccount(params.account);
+    await loadLifiChains();
     const route = await prepareLifiRoute(params);
     requireLifiAccount(params.account);
     await executeRoute(route, {

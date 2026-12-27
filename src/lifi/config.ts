@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { EVM, createConfig } from "@lifi/sdk";
+import { ChainType, EVM, createConfig, getChains, config as lifiConfig } from "@lifi/sdk";
 import type { Address } from "viem";
 import { Web3AgentError } from "../api/errors.js";
 import { tryGetConfig } from "../config/env.js";
@@ -8,6 +8,7 @@ import { getActiveAccount, getWalletState } from "../wallet/persistence.js";
 
 let isConfigured = false;
 let configuredApiKey: string | undefined;
+let hasChains = false;
 const executionAccountContext = new AsyncLocalStorage<Address>();
 
 export function withLifiExecutionAccount<T>(
@@ -36,6 +37,8 @@ export function initializeLifi(apiKey?: string): void {
 
   createConfig({
     integrator: "web3agent",
+    // The library's own preload leaves a failed request unhandled, and Node then ends the process.
+    preloadChains: false,
     ...(apiKey ? { apiKey } : {}),
     providers: [
       EVM({
@@ -62,4 +65,15 @@ export function initializeLifi(apiKey?: string): void {
 
 export function ensureLifiInitialized(): void {
   initializeLifi(tryGetConfig()?.lifiApiKey);
+}
+
+/** Loads the chain list that `executeRoute` reads. After a failure, the next call tries again. */
+export async function loadLifiChains(): Promise<void> {
+  ensureLifiInitialized();
+  if (hasChains) return;
+  const chains = await getChains({
+    chainTypes: [ChainType.EVM, ChainType.SVM, ChainType.UTXO, ChainType.MVM],
+  });
+  lifiConfig.setChains(chains);
+  hasChains = true;
 }

@@ -17,6 +17,8 @@ const policyState = vi.hoisted(() => ({
 }));
 
 vi.mock("@lifi/sdk", () => ({
+  ChainType: {},
+  config: { setChains: vi.fn() },
   createConfig: vi.fn(),
   EVM: vi.fn().mockReturnValue({}),
   convertQuoteToRoute: vi.fn((quote) => ({ steps: [quote] })),
