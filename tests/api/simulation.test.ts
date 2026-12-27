@@ -15,6 +15,7 @@ vi.mock("viem", async (importOriginal) => {
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const SENDER = "0x1234567890123456789012345678901234567890";
 
 function padTopic(address: string): `0x${string}` {
   return `0x${address.toLowerCase().slice(2).padStart(64, "0")}`;
@@ -207,6 +208,75 @@ describe("simulateTransaction", () => {
         direction: "out",
       },
     ]);
+  });
+
+  it("asks why when the trace of a transaction failed", async () => {
+    const request = vi.fn().mockResolvedValue({
+      type: "CALL",
+      from: "0x1234567890123456789012345678901234567890",
+      to: BASE_USDC,
+      value: "0x5",
+      error: "execution reverted",
+    });
+    const call = vi.fn().mockRejectedValue(new Error("execution reverted: paused"));
+    clientMocks.createPublicClient.mockReturnValue({
+      estimateGas: vi.fn().mockResolvedValue(52000n),
+      request,
+      call,
+    });
+
+    const { simulateTransaction } = await import("../../src/api/simulation.js");
+    const simulation = () =>
+      simulateTransaction({
+        chainId: 8453,
+        from: "0x1234567890123456789012345678901234567890",
+        to: BASE_USDC,
+        data: "0xdeadbeef",
+        value: "5",
+      });
+    await expect(simulation()).rejects.toMatchObject({
+      code: "SIMULATION_REVERT",
+      message: "execution reverted: paused",
+    });
+
+    // The node can trace, so the next simulation asks for a trace again
+    await expect(simulation()).rejects.toMatchObject({ code: "SIMULATION_REVERT" });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      "refuses to trace, like Base's public server",
+      async () => {
+        throw new Error("Status: 401, rejected due to request filter settings");
+      },
+    ],
+    [
+      "sends a trace that can't be read",
+      async () => ({
+        type: "CALL",
+        from: SENDER,
+        to: BASE_USDC,
+        value: "0x5",
+        logs: [{ address: "0x12", topics: [TRANSFER_TOPIC, "0x", "0x"], data: "0x1" }],
+      }),
+    ],
+  ])("still simulates when the node %s", async (_case, request) => {
+    const call = vi.fn().mockResolvedValue({ data: "0x" });
+    clientMocks.createPublicClient.mockReturnValue({
+      estimateGas: vi.fn().mockResolvedValue(21000n),
+      request,
+      call,
+    });
+
+    const { simulateTransaction } = await import("../../src/api/simulation.js");
+    const tx = { chainId: 8453, from: SENDER, to: BASE_USDC, data: "0x", value: "5" } as const;
+    await expect(simulateTransaction(tx)).resolves.toMatchObject({
+      success: true,
+      balanceChanges: [{ symbol: "ETH", amount: "5", direction: "out" }],
+      balanceChangesSource: "fallback",
+    });
+    expect(call).toHaveBeenCalledTimes(1);
   });
 
   it("throws SIMULATION_REVERT when estimateGas reverts", async () => {

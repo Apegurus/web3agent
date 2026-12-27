@@ -17,6 +17,8 @@ type TraceLog = {
 };
 
 export type TraceCallNode = {
+  readonly type?: string;
+  readonly error?: string;
   readonly from?: string;
   readonly to?: string;
   readonly value?: string;
@@ -114,11 +116,17 @@ export function addAggregatedChange(
   changes.set(key, (changes.get(key) ?? 0n) + amount);
 }
 
+/** These run code without moving coins. Nodes repeat the value of the call around them. */
+const CALLS_THAT_MOVE_NO_COINS = new Set(["CALLCODE", "DELEGATECALL", "STATICCALL"]);
+
 export function collectTraceChanges(
   node: TraceCallNode,
   monitoredAddress: string,
   changes: Map<string, bigint>
 ): void {
+  // A failed call undid everything that happened in it
+  if (node.error) return;
+
   for (const log of node.logs ?? []) {
     if (!log.address || !log.topics || log.topics.length < 3 || !log.data) continue;
     if (log.topics[0]?.toLowerCase() !== TRANSFER_TOPIC) continue;
@@ -134,7 +142,7 @@ export function collectTraceChanges(
   }
 
   const value = parseNumericValue(node.value);
-  if (value > 0n) {
+  if (value > 0n && !CALLS_THAT_MOVE_NO_COINS.has(node.type ?? "")) {
     const from = typeof node.from === "string" ? normalizeAddress(node.from) : null;
     const to = typeof node.to === "string" ? normalizeAddress(node.to) : null;
     if (from === monitoredAddress) addAggregatedChange(changes, NATIVE_ASSET_ADDRESS, "out", value);
