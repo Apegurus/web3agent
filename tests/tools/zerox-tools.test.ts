@@ -129,8 +129,6 @@ describe("Robinhood native 0x tools", () => {
       provider: "0x",
       chainId: 4663,
       adapterSource: "native",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       buyAmount: "950000",
       sellAmount: "1000000",
       transaction: {
@@ -226,8 +224,6 @@ describe("Robinhood native 0x tools", () => {
         provider: "0x",
         chainId: 4663,
         adapterSource: "native",
-        capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-        capabilityReason: "goat-chain-4663-unavailable",
       },
     });
     expect(mocks.getZeroExQuote).toHaveBeenCalledTimes(1);
@@ -314,22 +310,12 @@ describe("Robinhood native 0x tools", () => {
     if (typeof integrityHash !== "string")
       throw new Error("Expected confirmed execution integrity hash");
     const adapterSource = Reflect.get(originalExecution, "adapterSource");
-    const capabilityDecisionId = Reflect.get(originalExecution, "capabilityDecisionId");
-    const capabilityReason = Reflect.get(originalExecution, "capabilityReason");
-    if (
-      typeof adapterSource !== "string" ||
-      typeof capabilityDecisionId !== "string" ||
-      typeof capabilityReason !== "string"
-    ) {
-      throw new Error("Expected confirmed adapter provenance");
-    }
+    if (typeof adapterSource !== "string") throw new Error("Expected confirmed adapter source");
     mocks.getZeroExQuote.mockClear();
     const baseExecution = {
       provider: "0x",
       chainId: 4663,
       adapterSource,
-      capabilityDecisionId,
-      capabilityReason,
       taker: "0x3333333333333333333333333333333333333333",
       sellAmount: params.fromAmount,
       transaction: { to: settler, data: "0x1234", value: "0" },

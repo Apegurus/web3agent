@@ -92,8 +92,6 @@ describe("audit log", () => {
       description: "swap | with separators",
       metadata: {
         adapterSource: "native",
-        capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-        capabilityReason: "goat-chain-4663-unavailable",
         provider: "0x",
       },
     });
@@ -109,8 +107,6 @@ describe("audit log", () => {
       description: "swap | with separators",
       metadata: {
         adapterSource: "native",
-        capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-        capabilityReason: "goat-chain-4663-unavailable",
         provider: "0x",
       },
     });

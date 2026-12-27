@@ -23,10 +23,6 @@ const lifiMocks = vi.hoisted(() => ({
   EVM: vi.fn((provider: unknown) => ({ provider })),
 }));
 
-const goatMocks = vi.hoisted(() => ({
-  prepareOrResumeGoatOperation: vi.fn(),
-}));
-
 vi.mock("viem", async (importOriginal) => {
   const actual = await importOriginal<typeof import("viem")>();
   return {
@@ -53,11 +49,6 @@ vi.mock("@lifi/sdk", () => ({
   setAllowance: (...args: unknown[]) => lifiMocks.setAllowance(...args),
   createConfig: (...args: unknown[]) => lifiMocks.createConfig(...args),
   EVM: (provider: unknown) => lifiMocks.EVM(provider),
-}));
-
-vi.mock("../../src/operations/goat.js", () => ({
-  prepareOrResumeGoatOperation: (...args: unknown[]) =>
-    goatMocks.prepareOrResumeGoatOperation(...args),
 }));
 
 describe("generic prepared operations API", () => {
@@ -239,98 +230,7 @@ describe("generic prepared operations API", () => {
     });
   });
 
-  it("resumeOperation merges persisted GOAT action results on subsequent resumes", async () => {
-    goatMocks.prepareOrResumeGoatOperation.mockResolvedValueOnce({
-      integration: "goat",
-      kind: "tool",
-      summary: "Prepared GOAT tool",
-      actions: [
-        {
-          id: "transaction:1",
-          type: "transaction",
-          label: "Second step",
-          tx: {
-            to: "0x1111111111111111111111111111111111111111",
-            chainId: 8453,
-            data: "0xdeadbeef",
-            value: "0",
-          },
-        },
-      ],
-      resumeState: {
-        version: 1,
-        integration: "goat",
-        kind: "tool",
-        state: {
-          toolName: "swap_on_balancer",
-          params: {},
-          chainId: 8453,
-          account: "0x1234567890123456789012345678901234567890",
-          actionResults: {
-            "transaction:0": {
-              type: "transaction",
-              txHash: "0xapprove",
-              status: "confirmed",
-            },
-          },
-        },
-      },
-    });
-
-    const { resumeOperation } = await import("../../src/api/operations.js");
-    await resumeOperation({
-      resumeState: {
-        version: 1,
-        integration: "goat",
-        kind: "tool",
-        state: {
-          toolName: "swap_on_balancer",
-          params: {},
-          chainId: 8453,
-          account: "0x1234567890123456789012345678901234567890",
-          actionResults: {
-            "transaction:0": {
-              type: "transaction",
-              txHash: "0xapprove",
-              status: "confirmed",
-            },
-          },
-        },
-      },
-      actionResults: {
-        "transaction:1": {
-          type: "transaction",
-          txHash: "0xswap",
-          status: "confirmed",
-        },
-      },
-    });
-
-    expect(goatMocks.prepareOrResumeGoatOperation).toHaveBeenCalledWith({
-      input: {
-        integration: "goat",
-        kind: "tool",
-        toolName: "swap_on_balancer",
-        params: {},
-        chainId: 8453,
-        account: "0x1234567890123456789012345678901234567890",
-      },
-      actionResults: {
-        "transaction:0": {
-          type: "transaction",
-          txHash: "0xapprove",
-          status: "confirmed",
-        },
-        "transaction:1": {
-          type: "transaction",
-          txHash: "0xswap",
-          status: "confirmed",
-        },
-      },
-    });
-  });
-
-  it("resumeOperation rejects malformed GOAT resume state values", async () => {
+  it("rejects operations saved by a version that still had GOAT", async () => {
     const { resumeOperation } = await import("../../src/api/operations.js");
 
     await expect(
@@ -339,45 +239,10 @@ describe("generic prepared operations API", () => {
           version: 1,
           integration: "goat",
           kind: "tool",
-          state: {
-            toolName: "swap_on_balancer",
-            params: {},
-            chainId: 8453,
-            account: "not-an-address",
-            actionResults: {},
-          },
+          state: { toolName: "swap_on_balancer", chainId: 8453 },
         },
-      })
-    ).rejects.toMatchObject({
-      code: "INVALID_PARAMS",
-    });
-
-    expect(goatMocks.prepareOrResumeGoatOperation).not.toHaveBeenCalled();
-  });
-
-  it("resumeOperation rejects raw GOAT signatures persisted in resume state", async () => {
-    const { resumeOperation } = await import("../../src/api/operations.js");
-
-    await expect(
-      resumeOperation({
-        resumeState: {
-          version: 1,
-          integration: "goat",
-          kind: "tool",
-          state: {
-            toolName: "swap_on_balancer",
-            params: {},
-            chainId: 8453,
-            account: "0x1234567890123456789012345678901234567890",
-            actionResults: {
-              "sign-typed-data:0": { type: "signature", signature: "0xdeadbeef" },
-            },
-          },
-        },
-      })
+      } as never)
     ).rejects.toMatchObject({ code: "INVALID_PARAMS" });
-
-    expect(goatMocks.prepareOrResumeGoatOperation).not.toHaveBeenCalled();
   });
 
   it("resumeOperation rejects malformed Orbs swap chainId values", async () => {
@@ -1195,42 +1060,5 @@ describe("generic prepared operations API", () => {
     });
 
     expect(lifiMocks.getChains).toHaveBeenCalledTimes(2);
-  });
-
-  it("prepareOperation delegates GOAT tool preparation to the shared GOAT adapter", async () => {
-    goatMocks.prepareOrResumeGoatOperation.mockResolvedValue({
-      integration: "goat",
-      kind: "tool",
-      summary: "Prepared GOAT tool",
-      actions: [],
-      resumeState: {
-        version: 1,
-        integration: "goat",
-        kind: "tool",
-        state: {},
-      },
-    });
-
-    const { prepareOperation } = await import("../../src/api/operations.js");
-    const result = await prepareOperation({
-      integration: "goat",
-      kind: "tool",
-      toolName: "erc20_transfer",
-      params: { tokenAddress: "0x1" },
-      chainId: 8453,
-      account: "0x1234567890123456789012345678901234567890",
-    });
-
-    expect(goatMocks.prepareOrResumeGoatOperation).toHaveBeenCalledWith({
-      input: {
-        integration: "goat",
-        kind: "tool",
-        toolName: "erc20_transfer",
-        params: { tokenAddress: "0x1" },
-        chainId: 8453,
-        account: "0x1234567890123456789012345678901234567890",
-      },
-    });
-    expect("completed" in result).toBe(false);
   });
 });

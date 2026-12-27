@@ -65,7 +65,6 @@ const INTERNAL_SCHEMAS = new Set([
   "operationResumeStateSchema",
   "orbsSwapResumeStateStateSchema",
   "orbsOrderResumeStateStateSchema",
-  "goatResumeStateStateSchema",
   "lifiBridgeResumeStateStateSchema",
 ]);
 

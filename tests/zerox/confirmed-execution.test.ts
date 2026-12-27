@@ -28,8 +28,6 @@ const quote = {
   adapterSource: "native" as const,
   allowance: { amount: "1000", target: allowanceHolder },
   buyAmount: "999",
-  capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-  capabilityReason: "goat-chain-4663-unavailable",
   chainId: 4663,
   provider: "0x" as const,
   sellAmount: "1000",

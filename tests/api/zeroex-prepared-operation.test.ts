@@ -76,8 +76,6 @@ describe("0x prepared swaps", () => {
       adapterSource: "native",
       allowance: { amount: "1000", target: allowanceTarget },
       buyAmount: "999",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       chainId: 4663,
       provider: "0x",
       sellAmount: "1000",
@@ -112,8 +110,6 @@ describe("0x prepared swaps", () => {
       kind: "swap",
       meta: {
         adapterSource: "native",
-        capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-        capabilityReason: "goat-chain-4663-unavailable",
         provider: "0x",
       },
     });
@@ -245,8 +241,6 @@ describe("0x prepared swaps", () => {
     zeroExMocks.getZeroExQuote.mockResolvedValueOnce({
       adapterSource: "native",
       buyAmount: "999",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       chainId: 4663,
       provider: "0x",
       sellAmount: "1000",

@@ -17,17 +17,9 @@ export const sameChainSwapQuoteResultSchema = z.object({
   chainId: z.number().describe("Chain ID"),
   quote: z.record(z.unknown()).describe("Raw quote object from the selected provider"),
   adapterSource: z
-    .enum(["goat", "native", "lifi", "orbs"])
+    .enum(["native", "lifi", "orbs"])
     .optional()
     .describe("Adapter implementation used for the selected provider"),
-  capabilityDecisionId: z
-    .string()
-    .optional()
-    .describe("Verified capability-decision identifier returned by the actual 0x adapter"),
-  capabilityReason: z
-    .string()
-    .optional()
-    .describe("Automated capability-gate reason for 0x adapter selection"),
   priceImpactBps: z
     .object({
       numerator: z.string().describe("Exact price-impact basis-point numerator"),
@@ -174,9 +166,7 @@ export const bridgeIntentSchema = z.object({
 // --- Operations ---
 
 export const preparedOperationSchema = z.object({
-  integration: z
-    .enum(["orbs", "lifi", "goat", "uniswap-v4", "zeroex"])
-    .describe("Integration provider"),
+  integration: z.enum(["orbs", "lifi", "uniswap-v4", "zeroex"]).describe("Integration provider"),
   kind: z.string().describe("Operation type"),
   summary: z.string().describe("Human-readable summary"),
   actions: z.array(preparedActionSchema).describe("Actions for the caller to execute"),
@@ -184,7 +174,7 @@ export const preparedOperationSchema = z.object({
     .object({
       version: z.literal(1).describe("Resume state format version"),
       integration: z
-        .enum(["orbs", "lifi", "goat", "uniswap-v4", "zeroex"])
+        .enum(["orbs", "lifi", "uniswap-v4", "zeroex"])
         .describe("Integration provider for resume"),
       kind: z.string().describe("Operation type identifier"),
       state: z.record(z.unknown()).describe("Internal operation state"),

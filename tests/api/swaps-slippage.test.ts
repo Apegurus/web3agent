@@ -45,8 +45,6 @@ describe("Robinhood same-chain slippage routing", () => {
     mocks.invokeAndRequireData.mockResolvedValue({
       adapterSource: "native",
       buyAmount: "95",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       sellAmount: "100",
     });
 

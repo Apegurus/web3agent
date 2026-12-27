@@ -19,13 +19,11 @@ import { mergeActionResults } from "./operations/shared.js";
 import { prepareUniswapV4Operation, resumeUniswapV4Operation } from "./operations/uniswap-v4.js";
 import { prepareZeroExSwapOperation, resumeZeroExSwapOperation } from "./operations/zerox.js";
 import {
-  goatResumeStateStateSchema,
   prepareOperationSchema,
   resumeOperationSchema,
   uniswapV4LifecycleOperationSchema,
 } from "./schemas.js";
 import type {
-  GoatToolOperationInput,
   PrepareBridgeIntentInput,
   PrepareOperationInput,
   PrepareOperationResult,
@@ -55,12 +53,6 @@ export async function prepareOperation(
     case "zeroex":
       await initializeRuntime();
       return prepareZeroExSwapOperation(input);
-    case "goat": {
-      const { prepareOrResumeGoatOperation } = await import("../operations/goat.js");
-      return prepareOrResumeGoatOperation({
-        input: input as GoatToolOperationInput,
-      });
-    }
     case "uniswap-v4":
       await initializeRuntime();
       return prepareUniswapV4Operation(uniswapV4LifecycleOperationSchema.parse(input));
@@ -79,32 +71,6 @@ export async function resumeOperation(
   const resumeState = input.resumeState;
   const state = assertRecord(resumeState.state, "resumeState.state");
   const actionResults = mergeActionResults(state, input.actionResults);
-
-  if (resumeState.integration === "goat") {
-    const { prepareOrResumeGoatOperation } = await import("../operations/goat.js");
-    const goatState = parseInput(goatResumeStateStateSchema, state);
-    const goatInput = parseInput(prepareOperationSchema, {
-      integration: "goat",
-      kind: "tool",
-      toolName: goatState.toolName,
-      params: goatState.params,
-      chainId: goatState.chainId,
-      account: goatState.account,
-    }) as GoatToolOperationInput;
-    const result = await prepareOrResumeGoatOperation({
-      input: goatInput,
-      actionResults,
-    });
-
-    if ("completed" in result) {
-      return result;
-    }
-
-    return {
-      completed: false,
-      operation: result,
-    };
-  }
 
   if (resumeState.integration === "orbs" && resumeState.kind === "swap") {
     return resumeOrbsSwapOperation(resumeState, actionResults);

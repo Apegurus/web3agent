@@ -13,7 +13,6 @@ type MockHandler = (request: MockRequest) => Promise<unknown>;
 const mockState = vi.hoisted(() => {
   const serverInstances: Array<{
     handlers: Map<unknown, MockHandler>;
-    notification: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
   }> = [];
 
@@ -31,23 +30,17 @@ const mockState = vi.hoisted(() => {
 vi.mock("@modelcontextprotocol/sdk/server/index.js", () => ({
   Server: class {
     private readonly handlers = new Map<unknown, MockHandler>();
-    private readonly notificationSpy = vi.fn().mockResolvedValue(undefined);
     private readonly closeSpy = vi.fn().mockResolvedValue(undefined);
 
     constructor() {
       mockState.serverInstances.push({
         handlers: this.handlers,
-        notification: this.notificationSpy,
         close: this.closeSpy,
       });
     }
 
     setRequestHandler(schema: unknown, handler: MockHandler): void {
       this.handlers.set(schema, handler);
-    }
-
-    notification(payload: unknown): Promise<void> {
-      return this.notificationSpy(payload);
     }
 
     async close(): Promise<void> {
@@ -70,12 +63,9 @@ vi.mock("@modelcontextprotocol/sdk/types.js", () => ({
 }));
 
 describe("ProxyServer", () => {
-  let toolsChangedListener: (() => void) | undefined;
-
   const runtimeMock = {
     getMcpTools: vi.fn(),
     invokeTool: vi.fn(),
-    onToolsChanged: vi.fn(),
     shutdown: vi.fn(),
   };
 
@@ -90,11 +80,6 @@ describe("ProxyServer", () => {
     ]);
     runtimeMock.invokeTool.mockReset().mockResolvedValue({ isError: false, content: [] });
     runtimeMock.shutdown.mockReset().mockResolvedValue(undefined);
-    runtimeMock.onToolsChanged.mockReset().mockImplementation((listener: () => void) => {
-      toolsChangedListener = listener;
-      return vi.fn();
-    });
-    toolsChangedListener = undefined;
   });
 
   it("lists tools through ManagedRuntime bridge", async () => {
@@ -121,20 +106,5 @@ describe("ProxyServer", () => {
     await callHandler({ params: { name: "wallet_generate", arguments: { entropy: 1 } } });
 
     expect(runtimeMock.invokeTool).toHaveBeenCalledWith("wallet_generate", { entropy: 1 });
-  });
-
-  it("forwards tools/list_changed notifications", async () => {
-    const runtime = runtimeMock as unknown as ConstructorParameters<typeof ProxyServer>[0];
-    new ProxyServer(runtime);
-    const instance = mockState.serverInstances.at(-1);
-    if (!instance) throw new Error("Missing server instance");
-
-    toolsChangedListener?.();
-
-    await vi.waitFor(() => {
-      expect(instance.notification).toHaveBeenCalledWith({
-        method: "notifications/tools/list_changed",
-      });
-    });
   });
 });

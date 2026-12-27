@@ -71,32 +71,6 @@ export const orbsSpotOrderResumeStateStateSchema = resumeStateBaseSchema.extend(
   signAction: preparedSignTypedDataActionSchema.describe("EIP-712 sign action for the order"),
 });
 
-export const goatResumeStateStateSchema = resumeStateBaseSchema
-  .extend({
-    toolName: z.string().describe("GOAT tool name to execute"),
-    params: z.record(z.unknown()).optional().describe("Tool parameters"),
-    chainId: integerChainIdSchema.describe("Chain ID for the tool execution"),
-    account: addressSchema.describe("Account address executing the tool"),
-    preparedActions: z
-      .array(preparedActionSchema)
-      .optional()
-      .describe(
-        "Exact canonical GOAT wallet actions, including transaction calldata/value or typed-data payload hashes"
-      ),
-  })
-  .superRefine((value, context) => {
-    for (const result of Object.values(value.actionResults ?? {})) {
-      if (result.type === "signature" || result.type === "messageSignature") {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["actionResults"],
-          message:
-            "GOAT resume state must not persist raw signatures; provide them only with resumeOperation",
-        });
-      }
-    }
-  });
-
 export const lifiBridgeResumeStateStateSchema = resumeStateBaseSchema.extend({
   integrity: z
     .string()
@@ -147,7 +121,7 @@ export const zeroExSwapResumeStateStateSchema = resumeStateBaseSchema.extend({
 export const operationResumeStateSchema = z.object({
   version: z.literal(1).describe("Schema version"),
   integration: z
-    .enum(["orbs", "lifi", "goat", "uniswap-v4", "zeroex"])
+    .enum(["orbs", "lifi", "uniswap-v4", "zeroex"])
     .describe("Integration name (e.g. 'orbs', 'lifi', 'uniswap-v4')"),
   kind: z.string({ required_error: "kind is required" }).describe("Action type"),
   state: z.record(z.unknown()).describe("Opaque resume state from previous call"),
@@ -173,18 +147,6 @@ export const prepareOperationSchema = z.union([
     kind: z.literal("swap").describe("Action type"),
     chainId: z.literal(4663).describe("Robinhood chain ID required for 0x prepared swaps"),
     account: addressSchema.describe("Account address executing the swap"),
-  }),
-  z.object({
-    integration: z.literal("goat").describe("Integration name (e.g. 'orbs', 'lifi')"),
-    kind: z.literal("tool").describe("Action type"),
-    toolName: z
-      .string({ required_error: "toolName is required" })
-      .describe("GOAT tool name to execute"),
-    params: z.record(z.unknown()).optional().describe("Action parameters"),
-    chainId: z
-      .number({ required_error: "chainId is required" })
-      .describe("Chain ID for the tool execution"),
-    account: addressSchema.describe("Account address executing the tool"),
   }),
   uniswapV4LifecycleOperationSchema,
 ]);

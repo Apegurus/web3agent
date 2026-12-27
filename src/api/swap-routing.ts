@@ -1,25 +1,7 @@
-import type { ZeroExAdapterDecision } from "../zerox/capability.js";
+import { robinhood } from "viem/chains";
 
-export type SameChainSwapProviderSelection =
-  | {
-      readonly provider: "0x";
-      readonly adapterSource: "goat" | "native";
-      readonly capabilityDecisionId: ZeroExAdapterDecision["id"];
-      readonly capabilityReason: ZeroExAdapterDecision["reason"];
-    }
-  | { readonly provider: "orbs"; readonly adapterSource: "orbs" };
+export type SameChainSwapProvider = "0x" | "orbs";
 
-export function selectSameChainSwapProvider(params: {
-  readonly chainId: number;
-  readonly adapterDecision: ZeroExAdapterDecision;
-}): SameChainSwapProviderSelection {
-  if (params.chainId === 4663) {
-    return {
-      provider: "0x",
-      adapterSource: params.adapterDecision.adapterSource,
-      capabilityDecisionId: params.adapterDecision.id,
-      capabilityReason: params.adapterDecision.reason,
-    };
-  }
-  return { provider: "orbs", adapterSource: "orbs" };
+export function selectSameChainSwapProvider(chainId: number): SameChainSwapProvider {
+  return chainId === robinhood.id ? "0x" : "orbs";
 }

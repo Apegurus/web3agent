@@ -1,4 +1,4 @@
-// allow: SIZE_OK — core runtime state machine keeps lifecycle, policy, and dynamic tool-registry invariants co-located.
+// allow: SIZE_OK — core runtime state machine keeps lifecycle, policy, and tool-registry invariants co-located.
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { BlockscoutClient as ExplorerBlockscoutClient } from "../api/explorer/blockscout/client.js";
 import { EtherscanClient as ExplorerEtherscanClient } from "../api/explorer/etherscan/client.js";
@@ -6,8 +6,6 @@ import { ExplorerRouter } from "../api/explorer/router.js";
 import { getCcxtRuntimeState } from "../ccxt/runtime-state.js";
 import { ValidationError, parseEnv, setConfig, withConfig } from "../config/env.js";
 import { createDefaultHealthStatus } from "../config/health.js";
-import { dispatchGoatTool } from "../goat/dispatch.js";
-import { GoatProvider } from "../goat/provider.js";
 import {
   getCachedBalanceUsd,
   refreshBalanceUsd,
@@ -65,11 +63,10 @@ import { selectWalletBackend } from "../wallet/backend-selector.js";
 import { confirmationQueue } from "../wallet/confirmation.js";
 import { walletEvents } from "../wallet/events.js";
 import { getWalletState, initializeWallet } from "../wallet/persistence.js";
-import { createGoatToolMetadata, normalizeInputSchema } from "./tool-metadata.js";
+import { normalizeInputSchema } from "./tool-metadata.js";
 import {
   type CreateRuntimeOptions,
   type RuntimeHealth,
-  type RuntimeToolListener,
   type ToolCatalogEntry,
   type ToolCategory,
   type ToolSource,
@@ -103,8 +100,7 @@ function toCatalogEntry(
     riskLevel?: RiskLevel | ((args: Record<string, unknown>) => RiskLevel);
     annotations?: Tool["annotations"];
   },
-  source: ToolSource,
-  dynamic = false
+  source: ToolSource
 ): ToolCatalogEntry {
   return {
     name: tool.name,
@@ -112,7 +108,6 @@ function toCatalogEntry(
     inputSchema: normalizeInputSchema(tool.inputSchema),
     source,
     category: tool.category,
-    dynamic,
     riskLevel: typeof tool.riskLevel === "function" ? "financial" : (tool.riskLevel ?? "safe"),
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   };
@@ -184,7 +179,6 @@ function summarizeBackends(health: HealthStatus): RuntimeHealth["backends"] {
     blockscout: { ...health.blockscout },
     etherscan: { ...health.etherscan },
     evm: { ...health.evm },
-    goat: { ...health.goat },
     lifi: { ...health.lifi },
     orbs: { ...health.orbs },
     ccxt: { ...health.ccxt },
@@ -215,8 +209,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
   private readonly marketTools = getMarketToolDefinitions();
   private readonly researchTools = getResearchToolDefinitions();
   private readonly uniswapV4Tools: ToolDefinition[];
-  private readonly goatProvider: GoatProvider;
-  private readonly listeners = new Set<RuntimeToolListener>();
   private readonly health: HealthStatus;
   private readonly toolRecords = new Map<string, RuntimeToolRecord>();
   private walletChangeHandler?: () => void;
@@ -224,12 +216,10 @@ export class ManagedRuntime implements Web3AgentRuntime {
 
   constructor(
     readonly config: RuntimeConfig,
-    goatProvider: GoatProvider,
     explorerDeps: ExplorerDeps,
     pendingOpsRestored: number,
     uniswapV4SimulationBackend?: UniswapV4OperationSimulationBackend
   ) {
-    this.goatProvider = goatProvider;
     this.explorerDeps = explorerDeps;
     this.pendingOpsRestored = pendingOpsRestored;
     this.frameworkTools = [
@@ -293,7 +283,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
         "[web3agent] ETHERSCAN_API_KEY not set — Etherscan-backed explorer tools will be unavailable\n"
       );
     }
-    this.rebuildToolRegistry();
+    this.registerTools();
     this.refreshHealthStatus();
     this.walletChangeHandler = () => {
       const flushed = confirmationQueue.flushAll();
@@ -309,16 +299,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
           process.stderr.write(`[web3agent] Failed to refresh wallet balance: ${e}\n`);
         });
       }
-      this.goatProvider
-        .waitForRebuild()
-        .then(() => {
-          this.rebuildToolRegistry();
-          this.refreshHealthStatus();
-          this.emitToolsChanged();
-        })
-        .catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to refresh runtime tools: ${e}\n`);
-        });
     };
     walletEvents.on("wallet-changed", this.walletChangeHandler);
   }
@@ -465,13 +445,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
     };
   }
 
-  onToolsChanged(listener: RuntimeToolListener): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
   async shutdown(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -479,9 +452,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       walletEvents.off("wallet-changed", this.walletChangeHandler);
       this.walletChangeHandler = undefined;
     }
-    this.goatProvider.shutdown();
-    // biome-ignore lint/suspicious/noEmptyBlockStatements: best-effort wait before provider teardown
-    await this.goatProvider.waitForRebuild().catch(() => {});
   }
 
   private async requireToolData<T = unknown>(
@@ -494,12 +464,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       throw new Error(payload.error.message ?? `Tool invocation failed: ${name}`);
     }
     return payload.data as T;
-  }
-
-  private emitToolsChanged(): void {
-    for (const listener of this.listeners) {
-      listener();
-    }
   }
 
   private refreshHealthStatus(): void {
@@ -544,12 +508,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       status: "ok",
       toolCount: this.evmTools.length,
       message: `Loaded ${this.evmTools.length} native tools`,
-    };
-    this.health.goat = {
-      name: "goat",
-      status: "ok",
-      toolCount: this.goatProvider.getAllToolNames().length,
-      message: `Loaded ${this.goatProvider.getAllToolNames().length} tools`,
     };
     this.health.lifi = {
       name: "lifi",
@@ -606,9 +564,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
     setHealthStatus(this.health, this.toolRecords.size);
   }
 
-  private rebuildToolRegistry(): void {
-    this.toolRecords.clear();
-
+  private registerTools(): void {
     for (const tool of this.frameworkTools) {
       this.toolRecords.set(tool.name, {
         ...toCatalogEntry(tool, this.getFrameworkSource(tool.name)),
@@ -695,35 +651,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
         originalRiskLevel: tool.riskLevel,
       });
     }
-
-    const goatSnapshot = this.goatProvider.getReferenceSnapshot();
-    if (!goatSnapshot) return;
-
-    for (const tool of goatSnapshot.listOfTools) {
-      const goatTool = createGoatToolMetadata(tool);
-      const goatRiskLevel: RiskLevel = goatTool.annotations?.destructiveHint ? "financial" : "safe";
-
-      this.toolRecords.set(tool.name, {
-        ...toCatalogEntry(
-          {
-            name: goatTool.name,
-            description: goatTool.description,
-            inputSchema: goatTool.inputSchema,
-            category: "onchain",
-            riskLevel: goatRiskLevel,
-            annotations: goatTool.annotations,
-          },
-          "goat",
-          true
-        ),
-        handler: async (args) =>
-          dispatchGoatTool(tool.name, args, {
-            config: this.config,
-            goatProvider: this.goatProvider,
-          }),
-        originalRiskLevel: goatRiskLevel,
-      });
-    }
   }
 
   private getFrameworkSource(toolName: string): ToolSource {
@@ -749,9 +676,6 @@ export async function createRuntime(options: CreateRuntimeOptions = {}): Promise
   setConfig(config);
   const pendingOpsRestored = await bootstrapCoreState(config);
 
-  const runtimeGoatProvider = new GoatProvider();
-  await runtimeGoatProvider.initialize(config);
-
   const explorerBlockscout = new ExplorerBlockscoutClient();
   const explorerEtherscan = config.etherscanApiKey
     ? new ExplorerEtherscanClient(config.etherscanApiKey)
@@ -768,7 +692,6 @@ export async function createRuntime(options: CreateRuntimeOptions = {}): Promise
 
   const runtime = new ManagedRuntime(
     config,
-    runtimeGoatProvider,
     explorerDeps,
     pendingOpsRestored,
     options.uniswapV4SimulationBackend

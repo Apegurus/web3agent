@@ -114,8 +114,6 @@ describe("api/swaps", () => {
     const quote = {
       adapterSource: "native",
       buyAmount: "95",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       sellAmount: "100",
     };
     mocks.invokeAndRequireData.mockResolvedValue(quote);
@@ -131,13 +129,11 @@ describe("api/swaps", () => {
       chainId: 4663,
       quote,
       adapterSource: "native",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
     });
   });
 
-  it("rejects an adapter quote whose actual provenance disagrees with the selected native gate", async () => {
-    // Given: the native gate is selected but the invoked adapter reports a different source
+  it("rejects a quote that doesn't come from the built-in 0x client", async () => {
+    // Given: the invoked adapter reports a source that isn't the built-in 0x client
     const params = {
       chainId: 4663,
       fromToken: "0x1111111111111111111111111111111111111111",
@@ -145,10 +141,8 @@ describe("api/swaps", () => {
       fromAmount: "100",
     };
     mocks.invokeAndRequireData.mockResolvedValue({
-      adapterSource: "goat",
+      adapterSource: "unknown-adapter",
       buyAmount: "95",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-capability-verified",
       sellAmount: "100",
     });
 
@@ -308,8 +302,6 @@ describe("api/swaps", () => {
         description: "0x native",
         metadata: {
           adapterSource: "native",
-          capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-          capabilityReason: "goat-chain-4663-unavailable",
           provider: "0x",
         },
         operationId: "native",
@@ -483,8 +475,8 @@ describe("api/swaps", () => {
     expect(result).toEqual(pending);
   });
 
-  it("rejects a completed 0x execution whose actual source disagrees with the selected adapter", async () => {
-    // Given: an immediate 0x completion that falsely claims GOAT provenance
+  it("rejects a completed 0x execution that doesn't come from the built-in 0x client", async () => {
+    // Given: an immediate 0x completion that names an unknown adapter
     const params = {
       chainId: 4663,
       fromToken: "0x1111111111111111111111111111111111111111",
@@ -492,9 +484,7 @@ describe("api/swaps", () => {
       fromAmount: "100",
     };
     mocks.invokeAndRequireData.mockResolvedValue({
-      adapterSource: "goat",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-capability-verified",
+      adapterSource: "unknown-adapter",
       provider: "0x",
       status: "completed",
     });

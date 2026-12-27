@@ -5,7 +5,6 @@ import type { z } from "zod";
 import type {
   CreateRuntimeOptions,
   RuntimeHealth,
-  RuntimeToolListener,
   ToolCatalogEntry,
   ToolCategory,
   ToolErrorPayload,
@@ -543,7 +542,7 @@ export type UniswapV4ActualDeltas = z.infer<typeof uniswapV4ActualDeltasSchema>;
 export type UniswapV4Reconciliation = z.infer<typeof uniswapV4ReconciliationSchema>;
 export type UniswapV4SimulationResult = z.infer<typeof uniswapV4SimulationResultSchema>;
 
-export type PreparedOperationIntegration = "orbs" | "lifi" | "goat" | "uniswap-v4" | "zeroex";
+export type PreparedOperationIntegration = "orbs" | "lifi" | "uniswap-v4" | "zeroex";
 
 export type OperationResumeState = z.infer<typeof operationResumeStateSchema>;
 
@@ -575,10 +574,6 @@ export type LifiSameChainSwapOperationInput = z.infer<typeof lifiPrepareSameChai
 export type ZeroExSwapOperationInput = Extract<
   z.infer<typeof prepareOperationSchema>,
   { integration: "zeroex"; kind: "swap" }
->;
-export type GoatToolOperationInput = Extract<
-  z.infer<typeof prepareOperationSchema>,
-  { integration: "goat"; kind: "tool" }
 >;
 export type UniswapV4OperationInput = UniswapV4LifecycleOperation & {
   readonly integration: "uniswap-v4";
@@ -677,9 +672,7 @@ export interface SwapHistoryEntry {
   description: string;
   timestamp: string;
   chainId?: number;
-  adapterSource?: "goat" | "native" | "lifi" | "orbs";
-  capabilityDecisionId?: string;
-  capabilityReason?: string;
+  adapterSource?: "native" | "lifi" | "orbs";
   fallbackReason?: "no-route" | "provider-unavailable";
 }
 
@@ -792,7 +785,6 @@ export type {
   CallToolResult,
   CreateRuntimeOptions,
   RuntimeHealth,
-  RuntimeToolListener,
   ToolCatalogEntry,
   ToolCategory,
   ToolErrorPayload,

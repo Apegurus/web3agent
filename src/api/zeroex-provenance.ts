@@ -1,13 +1,4 @@
 import { Web3AgentError } from "./errors.js";
-import type { SameChainSwapProviderSelection } from "./swap-routing.js";
-
-type ZeroExAdapterSource = "goat" | "native";
-
-export type ZeroExAdapterProvenance = {
-  readonly adapterSource: ZeroExAdapterSource;
-  readonly capabilityDecisionId: string;
-  readonly capabilityReason: string;
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -20,32 +11,15 @@ function invalidProvenance(message: string): never {
   });
 }
 
-export function requireZeroExAdapterProvenance(
-  value: unknown,
-  selection: Extract<SameChainSwapProviderSelection, { provider: "0x" }>
-): ZeroExAdapterProvenance {
+export function requireZeroExAdapterProvenance(value: unknown): "native" {
   if (!isRecord(value)) invalidProvenance("0x adapter returned no provenance record");
-  const { adapterSource, capabilityDecisionId, capabilityReason } = value;
-  if (adapterSource !== "goat" && adapterSource !== "native") {
+  if (value.adapterSource !== "native") {
     invalidProvenance("0x adapter returned a missing or invalid adapter source");
   }
-  if (typeof capabilityDecisionId !== "string" || typeof capabilityReason !== "string") {
-    invalidProvenance("0x adapter returned incomplete capability provenance");
-  }
-  if (
-    adapterSource !== selection.adapterSource ||
-    capabilityDecisionId !== selection.capabilityDecisionId ||
-    capabilityReason !== selection.capabilityReason
-  ) {
-    invalidProvenance("0x adapter provenance does not match the selected capability decision");
-  }
-  return { adapterSource, capabilityDecisionId, capabilityReason };
+  return value.adapterSource;
 }
 
-export function requireZeroExExecutionProvenance(
-  value: unknown,
-  selection: Extract<SameChainSwapProviderSelection, { provider: "0x" }>
-): void {
+export function requireZeroExExecutionProvenance(value: unknown): void {
   if (!isRecord(value)) invalidProvenance("0x execution returned no provenance record");
   if (value.provider === "lifi") {
     if (
@@ -57,5 +31,5 @@ export function requireZeroExExecutionProvenance(
     invalidProvenance("LI.FI fallback execution returned incomplete provenance");
   }
   if (value.provider !== "0x") invalidProvenance("0x execution returned an invalid provider");
-  requireZeroExAdapterProvenance(value, selection);
+  requireZeroExAdapterProvenance(value);
 }

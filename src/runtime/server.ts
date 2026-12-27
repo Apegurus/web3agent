@@ -8,13 +8,11 @@ import type { ManagedRuntime } from "./managed-runtime.js";
 interface RuntimeBridge {
   getMcpTools(): Tool[];
   invokeTool(name: string, args?: Record<string, unknown>): Promise<CallToolResult>;
-  onToolsChanged(listener: () => void): () => void;
   shutdown(): Promise<void>;
 }
 
 export class ProxyServer {
   private readonly server: Server;
-  private removeToolsChangedListener?: () => void;
   private readonly runtime: RuntimeBridge;
 
   constructor(runtime: ManagedRuntime) {
@@ -22,7 +20,7 @@ export class ProxyServer {
     this.server = new Server(
       { name: "web3agent", version: VERSION },
       {
-        capabilities: { tools: { listChanged: true } },
+        capabilities: { tools: {} },
         instructions: [
           "web3agent is a unified Web3 MCP proxy server.",
           "Token resolution: ALWAYS call resolve_token before swaps/bridges to get the correct contract address.",
@@ -35,13 +33,6 @@ export class ProxyServer {
       }
     );
     this.registerHandlers();
-    this.removeToolsChangedListener = this.runtime.onToolsChanged(() => {
-      this.server
-        .notification({ method: "notifications/tools/list_changed" })
-        .catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to emit tools/list_changed: ${e}\n`);
-        });
-    });
   }
 
   private registerHandlers(): void {
@@ -61,10 +52,6 @@ export class ProxyServer {
   }
 
   async shutdown(): Promise<void> {
-    if (this.removeToolsChangedListener) {
-      this.removeToolsChangedListener();
-      this.removeToolsChangedListener = undefined;
-    }
     await this.runtime.shutdown();
     await this.server.close().catch((e: unknown) => {
       process.stderr.write(`[web3agent] Failed to close MCP server: ${e}\n`);

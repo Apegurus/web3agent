@@ -1,7 +1,7 @@
-import type { Account, PublicClient, WalletClient } from "viem";
+import type { PublicClient } from "viem";
 import { createPublicClient } from "viem";
 import { parseEnv, tryGetConfig } from "../config/env.js";
-import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
+import { getTransportForChain } from "../config/wallet-factory.js";
 import type { RuntimeConfig } from "../types/config.js";
 import { assertChainSupported } from "./validation.js";
 
@@ -32,17 +32,6 @@ export function getTransportForRuntimeChain(chainId: number, config?: RuntimeCon
   return getTransportForChain(chainId, getRuntimeConfigForChain(chainId, config));
 }
 
-export function getRpcUrlForRuntimeChain(
-  chainId: number,
-  config?: RuntimeConfig
-): string | undefined {
-  const resolvedConfig = getRuntimeConfigForChain(chainId, config);
-  return (
-    resolvedConfig.chainRpcUrls[chainId] ??
-    (resolvedConfig.chainId === chainId ? resolvedConfig.rpcUrl : undefined)
-  );
-}
-
 export function createPublicClientForRuntimeChain(
   chainId: number,
   config?: RuntimeConfig
@@ -51,12 +40,4 @@ export function createPublicClientForRuntimeChain(
     chain: getChainForRuntime(chainId),
     transport: getTransportForRuntimeChain(chainId, config),
   });
-}
-
-export function createWalletClientForRuntimeChain(
-  account: Account,
-  chainId: number,
-  config?: RuntimeConfig
-): WalletClient {
-  return createWalletClientForChain(account, chainId, getRuntimeConfigForChain(chainId, config));
 }

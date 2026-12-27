@@ -4,7 +4,6 @@ import { orbsSwapSchema, orbsSwapStatusSchema } from "../tools/orbs/schemas.js";
 import { readAuditLog } from "../wallet/audit.js";
 import { confirmationQueue } from "../wallet/confirmation.js";
 import { getWalletState } from "../wallet/persistence.js";
-import { getZeroExAdapterDecision } from "../zerox/capability.js";
 import { type ZeroExQuote, classifyZeroExError } from "../zerox/client.js";
 import { getRuntime, invokeAndRequireData } from "./shared.js";
 import { percentageToBasisPoints } from "./slippage.js";
@@ -58,11 +57,7 @@ export async function getSwapQuote(
 
   const input = parseInput(orbsSwapSchema, params);
   const chainId = input.chainId ?? getConfig().chainId;
-  const selection = selectSameChainSwapProvider({
-    chainId,
-    adapterDecision: getZeroExAdapterDecision(),
-  });
-  if (selection.provider === "orbs") {
+  if (selectSameChainSwapProvider(chainId) === "orbs") {
     const quote = await invokeAndRequireData<Record<string, unknown>>(
       runtime,
       "orbs_get_quote",
@@ -76,24 +71,25 @@ export async function getSwapQuote(
     };
   }
 
-  const toolName = selection.adapterSource === "goat" ? "0x_get_price" : "zeroex_get_quote";
   const { slippagePct, ...swapInput } = input;
   const zeroExInput = {
     ...swapInput,
     ...(slippagePct === undefined ? {} : { slippageBps: percentageToBasisPoints(slippagePct) }),
   };
   try {
-    const zeroExQuote = await invokeAndRequireData<ZeroExQuote>(runtime, toolName, zeroExInput);
-    const provenance = requireZeroExAdapterProvenance(zeroExQuote, selection);
+    const zeroExQuote = await invokeAndRequireData<ZeroExQuote>(
+      runtime,
+      "zeroex_get_quote",
+      zeroExInput
+    );
+    const adapterSource = requireZeroExAdapterProvenance(zeroExQuote);
     const { priceImpactBps, ...quote } = zeroExQuote;
     return {
       kind: "same-chain",
       provider: "0x",
       chainId,
       quote: { ...quote },
-      adapterSource: provenance.adapterSource,
-      capabilityDecisionId: provenance.capabilityDecisionId,
-      capabilityReason: provenance.capabilityReason,
+      adapterSource,
       ...(priceImpactBps ? { priceImpactBps } : {}),
     };
   } catch (error: unknown) {
@@ -142,13 +138,9 @@ export async function isTokenSwappable(
 
     const input = parseInput(orbsSwapSchema, params);
     const chainId = input.chainId ?? getConfig().chainId;
-    const selection = selectSameChainSwapProvider({
-      chainId,
-      adapterDecision: getZeroExAdapterDecision(),
-    });
     return {
       swappable: false,
-      provider: selection.provider,
+      provider: selectSameChainSwapProvider(chainId),
       kind: "same-chain",
       reason: error instanceof Error ? error.message : String(error),
     };
@@ -162,24 +154,19 @@ export async function executeSameChainSwap(
   const runtime = await getRuntime(options);
   const input = parseInput(orbsSwapSchema, params);
   const chainId = input.chainId ?? getConfig().chainId;
-  const selection = selectSameChainSwapProvider({
-    chainId,
-    adapterDecision: getZeroExAdapterDecision(),
-  });
-  if (selection.provider === "orbs") {
+  if (selectSameChainSwapProvider(chainId) === "orbs") {
     const data = await invokeAndRequireData<unknown>(runtime, "orbs_swap", input);
     return normalizeWriteResult(data);
   }
-  const toolName = selection.adapterSource === "goat" ? "0x_swap" : "zeroex_swap";
   const { slippagePct, ...swapInput } = input;
   const zeroExInput = {
     ...swapInput,
     ...(slippagePct === undefined ? {} : { slippageBps: percentageToBasisPoints(slippagePct) }),
   };
   try {
-    const data = await invokeAndRequireData<unknown>(runtime, toolName, zeroExInput);
+    const data = await invokeAndRequireData<unknown>(runtime, "zeroex_swap", zeroExInput);
     const result = normalizeWriteResult(data);
-    if (!isPendingConfirmation(result)) requireZeroExExecutionProvenance(result, selection);
+    if (!isPendingConfirmation(result)) requireZeroExExecutionProvenance(result);
     return result;
   } catch (error: unknown) {
     const classification = classifyZeroExError(error);

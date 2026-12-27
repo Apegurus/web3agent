@@ -11,7 +11,7 @@ function isSwapProvider(value: unknown): value is SwapProvider {
 }
 
 function isAdapterSource(value: unknown): value is AdapterSource {
-  return value === "goat" || value === "native" || value === "lifi" || value === "orbs";
+  return value === "native" || value === "lifi" || value === "orbs";
 }
 
 function isFallbackReason(value: unknown): value is FallbackReason {
@@ -23,7 +23,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function providerForOperation(operationType: string): SwapProvider | undefined {
-  if (operationType === "zeroex_swap" || operationType === "0x_swap") return "0x";
+  if (operationType === "zeroex_swap") return "0x";
   if (operationType === "zeroex_lifi_fallback") return "lifi";
   if (operationType === "orbs_swap") return "orbs";
   if (operationType === "lifi_execute_bridge") return "lifi";
@@ -47,20 +47,12 @@ function statusForAuditAction(action: AuditAction): SwapHistoryEntry["status"] {
 function actualSwapProvenance(metadata: unknown): {
   readonly provider?: SwapProvider;
   readonly adapterSource?: AdapterSource;
-  readonly capabilityDecisionId?: string;
-  readonly capabilityReason?: string;
   readonly fallbackReason?: FallbackReason;
 } {
   if (!isRecord(metadata)) return {};
   return {
     ...(isSwapProvider(metadata.provider) ? { provider: metadata.provider } : {}),
     ...(isAdapterSource(metadata.adapterSource) ? { adapterSource: metadata.adapterSource } : {}),
-    ...(typeof metadata.capabilityDecisionId === "string"
-      ? { capabilityDecisionId: metadata.capabilityDecisionId }
-      : {}),
-    ...(typeof metadata.capabilityReason === "string"
-      ? { capabilityReason: metadata.capabilityReason }
-      : {}),
     ...(isFallbackReason(metadata.fallbackReason)
       ? { fallbackReason: metadata.fallbackReason }
       : {}),
@@ -99,10 +91,6 @@ export function normalizeAuditSwapHistory(entry: AuditLogEntry): SwapHistoryEntr
     description: entry.description,
     timestamp: entry.timestamp,
     ...(provenance.adapterSource ? { adapterSource: provenance.adapterSource } : {}),
-    ...(provenance.capabilityDecisionId
-      ? { capabilityDecisionId: provenance.capabilityDecisionId }
-      : {}),
-    ...(provenance.capabilityReason ? { capabilityReason: provenance.capabilityReason } : {}),
     ...(provenance.fallbackReason ? { fallbackReason: provenance.fallbackReason } : {}),
   };
 }
