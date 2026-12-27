@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { checkLimits, runWithinLimits } from "../policy/gate.js";
 import { type Spend, quoteSpend } from "../policy/spend.js";
@@ -26,6 +27,24 @@ export function showInApproval(content: unknown): string {
   return `${text.slice(0, APPROVAL_CONTENT_LENGTH)}… (cut, ${text.length} characters in total)`;
 }
 
+/** Whether approvals were on when the current tool call started. */
+const approvalAtStart = new AsyncLocalStorage<boolean>();
+
+/**
+ * Runs a tool call whose writes follow the approval setting of this moment. The call can take a
+ * while, and somebody may turn approvals on or off meanwhile.
+ */
+export function withApprovalSetting<T>(call: () => Promise<T>): Promise<T> {
+  return approvalAtStart.run(confirmationQueue.enabled, call);
+}
+
+function approvalsChanged(toolName: string): CallToolResult {
+  return formatToolError(
+    "APPROVALS_CHANGED",
+    `Approvals were turned on or off while ${toolName} was being checked. Nothing was queued or sent. Please ask again.`
+  );
+}
+
 /**
  * The one way to run a write. It checks the spending limits, then queues the write for
  * approval, or runs it when approvals are off.
@@ -51,9 +70,14 @@ export async function executeWrite(options: ExecuteWriteOptions): Promise<CallTo
   }
 
   const walletAddress = usesWallet ? walletState.address : undefined;
+  const approval = approvalAtStart.getStore() ?? confirmationQueue.enabled;
   const quote = await quoteSpend(spend);
-  const write = { toolName, quote, walletAddress, approval: confirmationQueue.enabled };
-  if (!write.approval) return runWithinLimits(write, () => executor(params));
+  const write = { toolName, quote, walletAddress, approval };
+  if (!approval) {
+    return runWithinLimits(write, async () =>
+      confirmationQueue.enabled ? approvalsChanged(toolName) : executor(params)
+    );
+  }
 
   const refusal = await checkLimits(write);
   if (refusal) return refusal;
@@ -66,12 +90,7 @@ export async function executeWrite(options: ExecuteWriteOptions): Promise<CallTo
     spend,
     quote
   );
-  if (!queued) {
-    return formatToolError(
-      "APPROVALS_CHANGED",
-      `Approvals were turned off while ${toolName} was being checked. Nothing was queued or sent. Please ask again.`
-    );
-  }
+  if (!queued) return approvalsChanged(toolName);
   return formatToolResponse({
     status: "pending_confirmation",
     id,

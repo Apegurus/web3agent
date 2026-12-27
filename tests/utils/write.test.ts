@@ -18,7 +18,12 @@ vi.mock("../../src/policy/gate.js", () => ({
 }));
 
 import { NO_SPEND, type Spend, UNKNOWN_SPEND } from "../../src/policy/spend.js";
-import { type ExecuteWriteOptions, executeWrite, showInApproval } from "../../src/utils/write.js";
+import {
+  type ExecuteWriteOptions,
+  executeWrite,
+  showInApproval,
+  withApprovalSetting,
+} from "../../src/utils/write.js";
 import { getWalletState } from "../../src/wallet/persistence.js";
 
 const WALLET = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -117,13 +122,37 @@ describe("executeWrite", () => {
     expect(executor).not.toHaveBeenCalled();
   });
 
-  it("neither queues nor runs a write when approvals are turned off during the check", async () => {
-    mocks.enqueue.mockReturnValue({ queued: false, id: null, summary: "Off" });
-    expect((await write()).structuredContent).toMatchObject({
-      error: { code: "APPROVALS_CHANGED" },
-    });
-    expect(executor).not.toHaveBeenCalled();
-  });
+  it.each([
+    { before: true, after: false },
+    { before: false, after: true },
+  ])(
+    "does nothing when approvals go from $before to $after meanwhile",
+    async ({ before, after }) => {
+      const queued: string[] = [];
+      mocks.enqueue.mockImplementation((name: string) => {
+        if (mocks.queue.enabled) queued.push(name);
+        return { queued: mocks.queue.enabled, id: null, summary: "" };
+      });
+      const expectNothing = async (result: Promise<CallToolResult>) => {
+        mocks.queue.enabled = after;
+        expect((await result).structuredContent).toMatchObject({
+          error: { code: "APPROVALS_CHANGED" },
+        });
+        expect(queued).toEqual([]);
+        expect(executor).not.toHaveBeenCalled();
+      };
+
+      mocks.queue.enabled = before;
+      await expectNothing(write()); // It still looks up the price
+
+      mocks.queue.enabled = before;
+      const prepareAndWrite = async () => {
+        await Promise.resolve(); // Many tools get a quote or a plan first
+        return write();
+      };
+      await expectNothing(withApprovalSetting(prepareAndWrite));
+    }
+  );
 
   it("doesn't queue a write above the limits", async () => {
     mocks.checkLimits.mockResolvedValue(refusal);

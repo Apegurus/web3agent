@@ -169,6 +169,32 @@ describe("managed-runtime invokeTool — integration with the spending limits", 
     SLOW_INTEGRATION_TIMEOUT_MS
   );
 
+  it(
+    "doesn't send a write that is still being checked when approvals are turned off",
+    async () => {
+      const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
+      const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
+      const runtime = await createRuntime({
+        config: buildTestConfig({ confirmWrites: true }),
+      });
+
+      try {
+        const cancelling = runtime.invokeTool("ccxt_private_write", {
+          account: "test-account",
+          method: "cancelOrder",
+          args: ["fake-id", "BTC/USDT"],
+        });
+        confirmationQueue.enabled = false;
+        expect((await cancelling).structuredContent).toMatchObject({
+          error: { code: "APPROVALS_CHANGED" },
+        });
+      } finally {
+        await runtime.shutdown();
+      }
+    },
+    SLOW_INTEGRATION_TIMEOUT_MS
+  );
+
   it("T1-integration: wallet_activate → transaction_confirm succeeds from read-only state (CONFIRM_WRITES=true)", async () => {
     vi.stubEnv("WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS", "1");
 

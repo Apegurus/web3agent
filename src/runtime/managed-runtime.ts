@@ -45,6 +45,7 @@ import type { UniswapV4OperationSimulationBackend } from "../uniswap-v4/reconcil
 import { formatToolError } from "../utils/errors.js";
 import { sanitizeToolInput } from "../utils/sanitize.js";
 import { getToolResultPayload, normalizeCallToolResult } from "../utils/tool-results.js";
+import { withApprovalSetting } from "../utils/write.js";
 import { selectWalletBackend } from "../wallet/backend-selector.js";
 import { confirmationQueue } from "../wallet/confirmation.js";
 import { walletEvents } from "../wallet/events.js";
@@ -328,7 +329,9 @@ export class ManagedRuntime implements Web3AgentRuntime {
     }
 
     try {
-      const result = await withConfig(this.config, () => tool.handler(args));
+      const result = await withConfig(this.config, () =>
+        withApprovalSetting(() => tool.handler(args))
+      );
       return normalizeCallToolResult(result);
     } catch (e: unknown) {
       return formatToolError("TOOL_INVOCATION_FAILED", e instanceof Error ? e.message : String(e));
