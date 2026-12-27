@@ -57,7 +57,7 @@ export function getTokenToolDefinitions(): ToolDefinition[] {
       description:
         "Resolve a token symbol (e.g. 'USDT', 'WBNB') to its contract address and decimals on a specific chain. " +
         "Uses a built-in registry of verified canonical addresses for major tokens with DexScreener fallback. " +
-        "ALWAYS call this first when you need a token address — do NOT use blockscout_lookup_token_by_symbol or get_token_info_by_symbol.",
+        "ALWAYS call this first when you need a token address.",
       inputSchema: zodToJsonSchema(resolveTokenSchema) as Record<string, unknown>,
       handler: (params) => handleResolveToken(params),
       annotations: { readOnlyHint: true, openWorldHint: true },

@@ -4,11 +4,15 @@ All Web3 tools are accessible through a single `web3agent` MCP server entry.
 
 ## Tool Routing Guide
 
-### Blockscout tools (prefix: `blockscout_`)
+### Explorer tools (prefix: `explorer_`)
 
-Indexed blockchain data: address info, token balances, transaction history, NFT metadata, contract ABI, contract source code, ENS resolution, and block info. Chain discovery covers the broader Blockscout ecosystem; detailed explorer tools currently support the eight networks listed in README.
+Indexed blockchain data from Blockscout and Etherscan. Blockscout needs no key and covers addresses, tokens, transactions, blocks, and contracts on the eight networks under Known Limitations. `ETHERSCAN_API_KEY` adds more networks, internal transactions, event logs, NFT transfers, token holders, historical balances, prices, and daily network statistics.
 
-Tools: `blockscout_get_address_info`, `blockscout_get_tokens_by_address`, `blockscout_get_transactions_by_address`, `blockscout_get_token_transfers_by_address`, `blockscout_nft_tokens_by_address`, `blockscout_get_block_info`, `blockscout_get_transaction_info`, `blockscout_get_contract_abi`, `blockscout_inspect_contract_code`, `blockscout_read_contract`, `blockscout_get_block_number`, `blockscout_lookup_token_by_symbol`, `blockscout_get_address_by_ens_name`, `blockscout_get_chains_list`, `blockscout_direct_api_call`
+- Addresses: `explorer_get_address_info`, `explorer_get_tokens_by_address`, `explorer_get_tx_history`, `explorer_get_internal_txs`, `explorer_get_token_transfers`, `explorer_get_nft_inventory`, `explorer_get_nft_transfers`, `explorer_get_address_funded_by`, `explorer_get_historical_balance`, `explorer_get_historical_token_balance`
+- Tokens: `explorer_get_token_info`, `explorer_get_token_supply`, `explorer_get_token_holders`, `explorer_get_top_token_holders`
+- Transactions and blocks: `explorer_get_tx_details`, `explorer_get_tx_receipt`, `explorer_get_tx_execution_status`, `explorer_get_block`, `explorer_get_block_by_timestamp`, `explorer_get_block_rewards`, `explorer_get_blocks_by_validator`
+- Contracts: `explorer_get_contract_abi`, `explorer_get_contract_source`, `explorer_get_contract_code`, `explorer_get_contract_creator`, `explorer_get_event_logs`, `explorer_get_event_logs_by_topics`
+- Prices and network: `explorer_get_native_price`, `explorer_get_historical_price`, `explorer_get_native_supply`, `explorer_get_network_utilization`, `explorer_get_daily_tx_count`, `explorer_get_daily_gas_used`, `explorer_get_daily_new_addresses`, `explorer_get_daily_block_rewards`
 
 ### EVM tools (prefix: `evm_`)
 
