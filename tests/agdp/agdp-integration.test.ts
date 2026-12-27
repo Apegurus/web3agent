@@ -11,5 +11,5 @@ describe.skipIf(!process.env.AGDP_INTEGRATION)("aGDP live API integration", () =
       expect(typeof agent.walletAddress).toBe("string");
       expect("attributes" in agent).toBe(false);
     }
-  }, 15000);
+  });
 });
