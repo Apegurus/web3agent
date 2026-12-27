@@ -118,6 +118,24 @@ export function normalizeEip712ForSigning(
   };
 }
 
+/** Throws unless normalized typed data lets Permit2 take exactly this amount of this token. */
+export function assertPermitMatches(
+  { domain, primaryType, message }: ReturnType<typeof normalizeEip712ForSigning>,
+  approved: { chainId: number; token: string; amount: string }
+): void {
+  const permitted = message.permitted as { token?: unknown; amount?: unknown } | undefined;
+  const matches =
+    primaryType === "PermitWitnessTransferFrom" &&
+    domain.chainId === approved.chainId &&
+    domain.verifyingContract === PERMIT2_ADDRESS.toLowerCase() &&
+    permitted?.token === approved.token.toLowerCase() &&
+    permitted.amount === BigInt(approved.amount).toString();
+  if (matches) return;
+  throw new Error(
+    "The swap service asked for a signature that doesn't match the approved token and amount, so nothing was signed."
+  );
+}
+
 type LiquidityHubSDK = ReturnType<typeof constructSDK>;
 
 const sdkCache = new Map<string, LiquidityHubSDK>();

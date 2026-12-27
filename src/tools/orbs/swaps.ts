@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { getLiquidityHubError, isLiquidityHubSupported } from "../../orbs/chains.js";
 import {
   DEX_MIN_AMOUNT_OUT_DISABLED,
+  assertPermitMatches,
   getSdk,
   normalizeEip712ForSigning,
   pollSwapStatus,
@@ -48,12 +49,6 @@ export async function executeOrbsSwapNow(params: Record<string, unknown>): Promi
       return formatToolError("ORBS_QUOTE_ERROR", quote.error);
     }
 
-    if (quote.inToken && quote.inToken.toLowerCase() !== fromToken.toLowerCase()) {
-      process.stderr.write(
-        `[orbs] Warning: quote.inToken (${quote.inToken}) does not match fromToken (${fromToken})\n`
-      );
-    }
-
     if (!account.signTypedData) {
       return formatToolError("WALLET_ERROR", "Active account does not support EIP-712 signing");
     }
@@ -68,28 +63,14 @@ export async function executeOrbsSwapNow(params: Record<string, unknown>): Promi
     const rawPrimaryType = quote.eip712.primaryType ?? "PermitWitnessTransferFrom";
     const rawMessage = quote.eip712.message ?? quote.permitData;
 
-    const {
-      domain: eip712Domain,
-      types: eip712Types,
-      primaryType: eip712PrimaryType,
-      message: eip712Message,
-    } = normalizeEip712ForSigning(
+    const typedData = normalizeEip712ForSigning(
       quote.eip712.domain,
       quote.eip712.types,
       rawPrimaryType,
       rawMessage
     );
-
-    process.stderr.write(
-      `[orbs] EIP-712 primaryType: ${eip712PrimaryType}, types keys: ${Object.keys(eip712Types).join(", ")}\n`
-    );
-
-    const signature = await account.signTypedData({
-      domain: eip712Domain,
-      types: eip712Types,
-      primaryType: eip712PrimaryType,
-      message: eip712Message,
-    });
+    assertPermitMatches(typedData, { chainId, token: fromToken, amount: inAmount });
+    const signature = await account.signTypedData(typedData);
 
     process.stderr.write("[orbs] Attempting swap via SDK swap() method...\n");
     let txHash: string | undefined;
