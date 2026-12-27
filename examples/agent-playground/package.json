@@ -7,9 +7,9 @@
   },
   "dependencies": {
     "web3agent": "workspace:*",
-    "ai": "^4",
-    "@ai-sdk/anthropic": "^1",
-    "@ai-sdk/openai": "^1"
+    "ai": "^7.1.21",
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/openai": "^4.0.145"
   },
   "devDependencies": {
     "tsx": "^4"
