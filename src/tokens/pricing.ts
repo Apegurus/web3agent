@@ -1,3 +1,4 @@
+import { getChainById } from "../chains/registry.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
 import {
   FALLBACK_PLATFORM_CHAIN_IDS,
@@ -20,8 +21,20 @@ function cacheKey(address: string, chainId: number): string {
   return `${chainId}:${address.toLowerCase()}`;
 }
 
-// Stablecoin symbols — treat as $1.00
-const STABLECOIN_SYMBOLS = new Set(["USDC", "USDT", "DAI", "USDbC", "BUSD", "USDB"]);
+// Stablecoin symbols in upper case — treat as $1.00
+const STABLECOIN_SYMBOLS = new Set([
+  "USD",
+  "USDC",
+  "USDC.E",
+  "USDBC",
+  "USDT",
+  "DAI",
+  "BUSD",
+  "USDB",
+  "FDUSD",
+  "TUSD",
+  "USDP",
+]);
 
 const ASSET_PRICE_IDS: Record<string, string> = {
   BTC: "bitcoin",
@@ -34,6 +47,10 @@ const ASSET_PRICE_IDS: Record<string, string> = {
   AVAX: "avalanche-2",
   MATIC: "matic-network",
   POL: "matic-network",
+  S: "sonic-3",
+  XDAI: "xdai",
+  CELO: "celo",
+  MNT: "mantle",
 };
 
 // Invert FALLBACK_PLATFORM_CHAIN_IDS: chainId → platform string
@@ -59,6 +76,7 @@ const DEXSCREENER_CHAINS: Record<number, string> = {
   42220: "celo",
   5000: "mantle",
   34443: "mode",
+  4663: "robinhood",
 };
 
 // Native token sentinel addresses
@@ -81,20 +99,26 @@ const WRAPPED_NATIVE: Record<number, string> = {
 
 function isStablecoin(address: string, chainId: number): boolean {
   const entry = lookupTokenByAddress(address, chainId);
-  return entry !== undefined && STABLECOIN_SYMBOLS.has(entry.symbol);
+  return entry !== undefined && STABLECOIN_SYMBOLS.has(entry.symbol.toUpperCase());
 }
 
-function resolveNativeToWrapped(address: string, chainId: number): string | null {
-  if (!NATIVE_ADDRESSES.has(address.toLowerCase())) return null;
-  return WRAPPED_NATIVE[chainId] ?? null;
+/** True for the addresses that stand for a chain's own coin. */
+export function isNativeToken(address: string): boolean {
+  return NATIVE_ADDRESSES.has(address.toLowerCase());
+}
+
+async function getNativePriceUsd(chainId: number): Promise<number | null> {
+  const chain = getChainById(chainId);
+  return chain && !chain.testnet ? getAssetPriceUsd(chain.nativeCurrency.symbol) : null;
 }
 
 export async function getTokenPriceUsd(address: string, chainId: number): Promise<number | null> {
   const normalizedAddress = address.toLowerCase();
 
-  // Handle native token → wrapped
-  const wrappedAddress = resolveNativeToWrapped(normalizedAddress, chainId);
-  const lookupAddress = wrappedAddress ?? normalizedAddress;
+  // The chain's own coin has no contract to look up, so use its wrapped form, or its symbol.
+  const native = isNativeToken(normalizedAddress);
+  if (native && !WRAPPED_NATIVE[chainId]) return getNativePriceUsd(chainId);
+  const lookupAddress = native ? WRAPPED_NATIVE[chainId] : normalizedAddress;
 
   // Stablecoin short-circuit
   if (isStablecoin(lookupAddress, chainId)) return 1.0;
@@ -141,10 +165,12 @@ export async function estimateTokenUsd(
 
 export async function getAssetPriceUsd(symbol: string): Promise<number | null> {
   const normalized = symbol.toUpperCase();
-  if (STABLECOIN_SYMBOLS.has(normalized) || normalized === "USD") return 1;
+  if (STABLECOIN_SYMBOLS.has(normalized)) return 1;
 
   const id = ASSET_PRICE_IDS[normalized];
   if (!id) return null;
+  const cached = priceCache.get(id);
+  if (cached && Date.now() - cached.fetchedAt < PRICE_CACHE_TTL_MS) return cached.priceUsd;
 
   try {
     const baseUrl = getTokenPriceUrl();
@@ -162,7 +188,9 @@ export async function getAssetPriceUsd(symbol: string): Promise<number | null> {
 
     const data = (await response.json()) as Record<string, { usd?: number }>;
     const price = data[id]?.usd;
-    return typeof price === "number" && Number.isFinite(price) && price > 0 ? price : null;
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+    priceCache.set(id, { priceUsd: price, fetchedAt: Date.now() });
+    return price;
   } catch (e: unknown) {
     process.stderr.write(`[tokens] CoinGecko asset price failed for ${normalized}: ${e}\n`);
     return null;
@@ -209,9 +237,17 @@ async function fetchDexScreenerPrice(address: string, chainId: number): Promise<
     if (!response.ok) return null;
 
     const data = (await response.json()) as {
-      pairs?: Array<{ priceUsd?: string; chainId?: string }>;
+      pairs?: Array<{
+        chainId?: string;
+        priceUsd?: string;
+        baseToken?: { address?: string };
+        liquidity?: { usd?: number };
+      }>;
     };
-    const pair = data.pairs?.find((p) => p.chainId === expectedChain);
+    // priceUsd is the price of the base token. The deepest market is the hardest to distort.
+    const [pair] = (data.pairs ?? [])
+      .filter((p) => p.chainId === expectedChain && p.baseToken?.address?.toLowerCase() === address)
+      .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
     if (!pair?.priceUsd) return null;
 
     const price = Number(pair.priceUsd);
