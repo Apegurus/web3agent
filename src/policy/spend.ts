@@ -33,8 +33,13 @@ export interface SpendQuote {
   usd: number | null;
   /** The part of the value that is known. The limits count it even when `usd` is null. */
   knownUsd: number;
-  /** The part paid in a chain's own coin. The reserve protects that balance. */
-  native?: { chainId: number; usd: number };
+  /** The tokens or the asset whose value is known. */
+  priced: string[];
+  /**
+   * The part paid in a chain's own coin: its amount in the smallest unit, and what is known of its
+   * value. The reserve protects that balance.
+   */
+  native?: { chainId: number; amount: string; usd: number };
   /** For the person who approves, e.g. "5 USDC on Base, about $5.00". Empty when nothing leaves. */
   text: string;
 }
@@ -91,20 +96,26 @@ async function quoteTokens(spend: Extract<Spend, { kind: "tokens" }>): Promise<S
   const parts = await Promise.all(
     spend.amounts.map(async ({ token, amount }) => ({
       ...(await quoteToken(chainId, token, amount)),
-      native: isNativeToken(token),
+      token,
+      amount: BigInt(amount),
     }))
   );
   const total = (list: typeof parts) => list.reduce((sum, part) => sum + (part.usd ?? 0), 0);
 
   const knownUsd = total(parts);
-  const nativeUsd = total(parts.filter((part) => part.native));
-  const partlyUnknown = parts.some((part) => part.usd === null);
+  const coins = parts.filter((part) => isNativeToken(part.token));
+  const coinAmount = coins.reduce((sum, part) => sum + part.amount, 0n);
+  const priced = parts.filter((part) => part.usd !== null).map((part) => part.token);
+  const partlyUnknown = priced.length < parts.length;
   const amounts = parts.map((part) => part.text).join(" and ");
   const value = describeValue(knownUsd, partlyUnknown);
   return {
     usd: partlyUnknown ? null : knownUsd,
     knownUsd,
-    ...(nativeUsd > 0 ? { native: { chainId, usd: nativeUsd } } : {}),
+    priced,
+    ...(coinAmount > 0n
+      ? { native: { chainId, amount: coinAmount.toString(), usd: total(coins) } }
+      : {}),
     text: `${amounts} on ${getChainName(chainId)}${value && `, ${value}`}`,
   };
 }
@@ -116,22 +127,23 @@ async function quoteAsset(spend: Extract<Spend, { kind: "asset" }>): Promise<Spe
   // Fifteen digits leave out rounding noise like 0.30000000000000004
   const quantity = `${Number(amount.toPrecision(15))} ${asset}`;
   const value = describeValue(knownUsd, price === null);
-  if (!uncapped) return { usd: price && knownUsd, knownUsd, text: `${quantity}, ${value}` };
+  const known = { knownUsd, priced: price === null ? [] : [asset] };
+  if (!uncapped) return { ...known, usd: price && knownUsd, text: `${quantity}, ${value}` };
   return {
+    ...known,
     usd: null,
-    knownUsd,
     text: `${quantity} at the current price, ${value}, but it can take more`,
   };
 }
 
 /** Prices a spend. Anything that can't be priced is unknown, never free. */
 export async function quoteSpend(spend: Spend): Promise<SpendQuote> {
-  if (spend.kind === "none") return { usd: 0, knownUsd: 0, text: "" };
+  if (spend.kind === "none") return { usd: 0, knownUsd: 0, priced: [], text: "" };
   try {
     if (spend.kind === "tokens") return await quoteTokens(spend);
     if (spend.kind === "asset") return await quoteAsset(spend);
   } catch (e: unknown) {
     process.stderr.write(`[policy] Could not price a write: ${e}\n`);
   }
-  return { usd: null, knownUsd: 0, text: "value unknown" };
+  return { usd: null, knownUsd: 0, priced: [], text: "value unknown" };
 }

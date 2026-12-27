@@ -39,10 +39,11 @@ afterEach(() => {
 
 describe("quoteSpend", () => {
   it("knows that nothing leaves, and that a value is unknown", async () => {
-    expect(await quoteSpend(NO_SPEND)).toEqual({ usd: 0, knownUsd: 0, text: "" });
+    expect(await quoteSpend(NO_SPEND)).toEqual({ usd: 0, knownUsd: 0, priced: [], text: "" });
     expect(await quoteSpend(UNKNOWN_SPEND)).toEqual({
       usd: null,
       knownUsd: 0,
+      priced: [],
       text: "value unknown",
     });
   });
@@ -51,6 +52,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend(tokenSpend(BASE, USDC, "5000000"))).toEqual({
       usd: 5,
       knownUsd: 5,
+      priced: [USDC],
       text: "5 USDC on Base, about $5.00",
     });
   });
@@ -59,7 +61,8 @@ describe("quoteSpend", () => {
     expect(await quoteSpend(tokenSpend(BASE, zeroAddress, "10000000000000000"))).toEqual({
       usd: 30,
       knownUsd: 30,
-      native: { chainId: BASE, usd: 30 },
+      priced: [zeroAddress],
+      native: { chainId: BASE, amount: "10000000000000000", usd: 30 },
       text: "0.01 ETH on Base, about $30.00",
     });
   });
@@ -72,8 +75,20 @@ describe("quoteSpend", () => {
     expect(await quoteSpend({ kind: "tokens", chainId: BASE, amounts })).toEqual({
       usd: 50,
       knownUsd: 50,
-      native: { chainId: BASE, usd: 30 },
+      priced: [zeroAddress, USDC],
+      native: { chainId: BASE, amount: "10000000000000000", usd: 30 },
       text: "0.01 ETH and 20 USDC on Base, about $50.00",
+    });
+  });
+
+  it("knows how much of the chain's own coin leaves, even without its price", async () => {
+    mocks.getTokenPriceUsd.mockResolvedValue(null);
+    expect(await quoteSpend(tokenSpend(BASE, zeroAddress, "10000000000000000"))).toEqual({
+      usd: null,
+      knownUsd: 0,
+      priced: [],
+      native: { chainId: BASE, amount: "10000000000000000", usd: 0 },
+      text: "0.01 ETH on Base, value unknown",
     });
   });
 
@@ -91,7 +106,8 @@ describe("quoteSpend", () => {
     expect(await quoteSpend({ kind: "tokens", chainId: BASE, amounts })).toEqual({
       usd: null,
       knownUsd: 30,
-      native: { chainId: BASE, usd: 30 },
+      priced: [zeroAddress],
+      native: { chainId: BASE, amount: "10000000000000000", usd: 30 },
       text: "0.01 ETH and 20 USDC on Base, about $30.00 plus an unknown value",
     });
   });
@@ -116,12 +132,14 @@ describe("quoteSpend", () => {
     expect(await quoteSpend(tokenSpend(BASE, USDC, "0"))).toEqual({
       usd: 0,
       knownUsd: 0,
+      priced: [USDC],
       text: "0 USDC on Base",
     });
     mocks.getTokenMetadata.mockRejectedValue(new Error("no contract"));
     expect(await quoteSpend(tokenSpend(BASE, OTHER_TOKEN, "0"))).toEqual({
       usd: 0,
       knownUsd: 0,
+      priced: [OTHER_TOKEN],
       text: `0 units of ${OTHER_TOKEN} on Base`,
     });
   });
@@ -144,6 +162,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend(tokenSpend(BASE, OTHER_TOKEN, "1"))).toEqual({
       usd: null,
       knownUsd: 0,
+      priced: [],
       text: `1 units of ${OTHER_TOKEN} on Base, value unknown`,
     });
     mocks.getTokenPriceUsd.mockRejectedValue(new Error("offline"));
@@ -163,6 +182,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend({ kind: "asset", asset: "BTC", amount: 0.001 })).toEqual({
       usd: 60,
       knownUsd: 60,
+      priced: ["BTC"],
       text: "0.001 BTC, about $60.00",
     });
 
@@ -177,6 +197,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend({ kind: "asset", asset: "XYZ", amount: 5 })).toEqual({
       usd: null,
       knownUsd: 0,
+      priced: [],
       text: "5 XYZ, value unknown",
     });
   });
@@ -186,6 +207,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend(order)).toEqual({
       usd: null,
       knownUsd: 98,
+      priced: ["USDT"],
       text: "98 USDT at the current price, about $98.00, but it can take more",
     });
 
@@ -193,6 +215,7 @@ describe("quoteSpend", () => {
     expect(await quoteSpend({ ...order, asset: "PEPE" })).toEqual({
       usd: null,
       knownUsd: 0,
+      priced: [],
       text: "98 PEPE at the current price, value unknown, but it can take more",
     });
   });

@@ -33,9 +33,9 @@ async function quoteAgain({ type, params, spend }: PendingOperation): Promise<Sp
   return quoteSpend(readSpend ? await readSpend(params) : spend);
 }
 
-/** Whether the approval showed a value that nobody can look up now. */
+/** Whether the approval showed a value, of the whole or of a part, that nobody can look up now. */
 function hasLostValue(shown: SpendQuote, now: SpendQuote): boolean {
-  return (shown.usd !== null && now.usd === null) || (shown.knownUsd > 0 && now.knownUsd === 0);
+  return shown.priced.some((name) => !now.priced.includes(name));
 }
 
 async function claimAndExecute(operation: PendingOperation): Promise<CallToolResult> {

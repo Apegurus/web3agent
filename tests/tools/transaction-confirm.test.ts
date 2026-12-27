@@ -124,7 +124,7 @@ describe("transaction_confirm", () => {
   it("keeps a write waiting while the value that was shown can't be looked up", async () => {
     const coins = { token: zeroAddress, amount: "20000000000000000" };
     const usdc = { token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000" };
-    const tokens = (...amounts: (typeof coins)[]): Spend => ({
+    const tokens = (...amounts: { token: string; amount: string }[]): Spend => ({
       kind: "tokens",
       chainId: 8453,
       amounts,
@@ -148,6 +148,24 @@ describe("transaction_confirm", () => {
     expect(await confirm(partlyKnown)).toBe("ran");
     // $60 and $30, then the known $60
     expect(getSpendWindow().dailyUsd).toBe(150);
+  });
+
+  it("doesn't let a new price make up for a lost one", async () => {
+    const amounts = [
+      { token: zeroAddress, amount: "20000000000000000" },
+      { token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000000" },
+    ];
+    const onlyFirst = async (token: string) => (token === zeroAddress ? 3000 : null);
+    const onlySecond = async (token: string) => (token === zeroAddress ? null : 1);
+    mocks.getTokenPriceUsd.mockImplementation(onlyFirst);
+    const id = await queue({ kind: "tokens", chainId: 8453, amounts });
+
+    mocks.getTokenPriceUsd.mockImplementation(onlySecond);
+    expect(await confirm(id)).toBe("VALUE_UNAVAILABLE");
+    expect(executor).not.toHaveBeenCalled();
+    mocks.getTokenPriceUsd.mockImplementation(onlyFirst);
+    expect(await confirm(id)).toBe("ran");
+    expect(getSpendWindow().dailyUsd).toBe(60);
   });
 
   it("needs no price when the limits are off", async () => {

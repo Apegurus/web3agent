@@ -144,7 +144,7 @@ describe("confirmation queue", () => {
   it("Given an execution claim released before submission When release returns Then restart restores the pending operation", async () => {
     registerExecutor("released-swap", noopExecutor);
     const spend = { kind: "asset", asset: "USDC", amount: 5 } as const;
-    const quote = { usd: 5, knownUsd: 5, text: "5 USDC, about $5.00" };
+    const quote = { usd: 5, knownUsd: 5, priced: ["USDC"], text: "5 USDC, about $5.00" };
     const { id } = queue.enqueue(
       "released-swap",
       "Released swap",
@@ -217,6 +217,7 @@ describe("confirmation queue", () => {
     ["names no version", { version: undefined }],
     ["doesn't say what it spends", { spend: undefined }],
     ["doesn't say what it was worth", { quote: undefined }],
+    ["doesn't say what its value was made of", { quote: { usd: 5, knownUsd: 5, text: "$5" } }],
   ])("expires a saved operation that %s", async (_case, saved) => {
     const { appendAuditLog: appendAuditLogMock } = await import("../../src/wallet/audit.js");
     const mocked = vi.mocked(appendAuditLogMock);
@@ -232,7 +233,7 @@ describe("confirmation queue", () => {
       ttlMs: 30 * 60 * 1000,
       version: VERSION,
       spend: { kind: "unknown" },
-      quote: { usd: null, knownUsd: 0, text: "value unknown" },
+      quote: { usd: null, knownUsd: 0, priced: [], text: "value unknown" },
     };
     await writeFile(pendingOpsPath, JSON.stringify([{ ...operation, ...saved }]));
 

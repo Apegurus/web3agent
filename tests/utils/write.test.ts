@@ -87,7 +87,7 @@ describe("executeWrite", () => {
       executor,
       WALLET,
       FIVE_USDC,
-      { usd: 5, knownUsd: 5, text: "5 USDC, about $5.00" }
+      { usd: 5, knownUsd: 5, priced: ["USDC"], text: "5 USDC, about $5.00" }
     );
     expect(executor).not.toHaveBeenCalled();
   });

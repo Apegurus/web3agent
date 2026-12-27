@@ -55,34 +55,6 @@ export function releaseReservation(id: number): void {
   pendingReservations.delete(id);
 }
 
-/** How long a chain can take to show that coins have left a wallet. */
-const SETTLING_MS = 2 * 60_000;
-
-/** What wallets have left after writes that their balance on the chain may not show yet. */
-const settlingBalances = new Map<string, { usd: number; since: number }>();
-
-/** The balance a new write can count on. `wallet` names a wallet on one chain. */
-export function getUsableBalance(wallet: string, chainBalanceUsd: number): number {
-  const settling = settlingBalances.get(wallet);
-  if (!settling || Date.now() - settling.since > SETTLING_MS) return chainBalanceUsd;
-  return Math.min(chainBalanceUsd, settling.usd);
-}
-
-/** Sets a wallet's own coins aside for a write. Call the result when the write is done. */
-export function reserveCoins(
-  wallet: string,
-  balanceUsd: number,
-  coinsUsd: number
-): (spent: boolean) => void {
-  settlingBalances.set(wallet, { usd: balanceUsd - coinsUsd, since: Date.now() });
-  return (spent) => {
-    const settling = settlingBalances.get(wallet);
-    if (!settling) return;
-    settling.since = Date.now();
-    if (!spent) settling.usd += coinsUsd;
-  };
-}
-
 function schedulePersist(): void {
   persistNeeded = true;
   if (persistScheduled) return;
@@ -167,5 +139,4 @@ export async function loadSpendLog(): Promise<number> {
 
 export function resetSpendRecords(): void {
   records = [];
-  settlingBalances.clear();
 }

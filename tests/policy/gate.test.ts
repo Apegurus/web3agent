@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseEther } from "viem";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getBalance: vi.fn(),
@@ -15,7 +16,6 @@ vi.mock("../../src/policy/config.js", async () => {
 vi.mock("../../src/evm/services.js", () => ({
   getPublicClientCached: mocks.getPublicClientCached,
 }));
-vi.mock("../../src/tokens/pricing.js", () => ({ getTokenPriceUsd: async () => 3000 }));
 vi.mock("../../src/wallet/persistence.js", () => ({ getWalletState: mocks.getWalletState }));
 
 import { type LimitedWrite, checkLimits, runWithinLimits } from "../../src/policy/gate.js";
@@ -25,42 +25,41 @@ import {
   resetSpendRecords,
 } from "../../src/policy/spend-tracker.js";
 
-const WALLET = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+let wallet = "";
+let walletCount = 0;
 const done: CallToolResult = { content: [{ type: "text", text: "{}" }], isError: false };
 
 function spending(usd: number | null, write: Partial<LimitedWrite> = {}): LimitedWrite {
   return {
     toolName: "evm_transfer_erc20",
-    quote: { usd, knownUsd: usd ?? 0, text: "" },
-    walletAddress: WALLET,
+    quote: { usd, knownUsd: usd ?? 0, priced: [], text: "" },
+    walletAddress: wallet,
     approval: false,
     ...write,
   };
 }
 
-function spendingCoins(usd: number) {
-  return spending(usd, {
-    quote: { usd, knownUsd: usd, native: { chainId: 8453, usd }, text: "" },
-  });
+function spendingCoins(usd: number, price = 3000) {
+  const native = { chainId: 8453, amount: parseEther(String(usd / price)).toString(), usd };
+  return spending(usd, { quote: { usd, knownUsd: usd, priced: ["coin"], native, text: "" } });
 }
 
 beforeEach(() => {
   resetSpendRecords();
   vi.clearAllMocks();
+  // What a wallet spent is remembered for a while, so each test takes a new one
+  walletCount += 1;
+  wallet = `0x${walletCount.toString(16).padStart(40, "a")}`;
   mocks.getPublicClientCached.mockReturnValue({ getBalance: mocks.getBalance });
   mocks.getBalance.mockResolvedValue(10n ** 18n);
-  mocks.getWalletState.mockReturnValue({ address: WALLET });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
+  mocks.getWalletState.mockReturnValue({ address: wallet });
 });
 
 describe("runWithinLimits", () => {
   it("counts what a write spends when it succeeds", async () => {
     expect(await runWithinLimits(spending(40), async () => done)).toBe(done);
     expect(getRecentRecords()).toMatchObject([
-      { toolName: "evm_transfer_erc20", estimatedUsd: 40, walletAddress: WALLET },
+      { toolName: "evm_transfer_erc20", estimatedUsd: 40, walletAddress: wallet },
     ]);
   });
 
@@ -103,7 +102,7 @@ describe("runWithinLimits", () => {
   });
 
   it("counts the known part of an approved write of unknown value", async () => {
-    const quote = { usd: null, knownUsd: 30, text: "" };
+    const quote = { usd: null, knownUsd: 30, priced: ["coin"], text: "" };
     await runWithinLimits(spending(null, { approval: true, quote }), async () => done);
     expect(getSpendWindow()).toMatchObject({ dailyUsd: 30, dailyCount: 1 });
   });
@@ -134,49 +133,61 @@ describe("runWithinLimits", () => {
 
 describe("the reserve, when writes follow each other closely", () => {
   // 0.02 ETH is $60, and $10 of it are the reserve
-  const send = (usd: number, run = async () => done) => runWithinLimits(spendingCoins(usd), run);
-  const isRefused = (result: CallToolResult) => JSON.stringify(result).includes("MIN_RESERVE");
+  const send = (write: LimitedWrite, run = async () => done) => runWithinLimits(write, run);
+  const isRefused = (result: CallToolResult | null) =>
+    JSON.stringify(result).includes("MIN_RESERVE");
 
   beforeEach(() => {
-    mocks.getBalance.mockResolvedValue(2n * 10n ** 16n);
+    mocks.getBalance.mockResolvedValue(parseEther("0.02"));
   });
 
   it("holds for writes at the same time", async () => {
-    const results = await Promise.all([send(27), send(27)]);
+    const results = await Promise.all([send(spendingCoins(27)), send(spendingCoins(27))]);
     expect(results.map(isRefused)).toEqual([false, true]);
   });
 
   it("holds while the chain doesn't show the first write yet", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    expect(isRefused(await send(27))).toBe(false);
-    expect(isRefused((await checkLimits(spendingCoins(27))) ?? done)).toBe(true);
-    expect(isRefused(await send(27))).toBe(true);
-    // Other wallets have their own coins
-    mocks.getWalletState.mockReturnValue({ address: "0xother" });
-    const other = { ...spendingCoins(27), walletAddress: "0xother" };
-    expect(isRefused(await runWithinLimits(other, async () => done))).toBe(false);
-
-    // Later the balance on the chain counts again
-    mocks.getWalletState.mockReturnValue({ address: WALLET });
-    vi.advanceTimersByTime(2 * 60_000 + 1);
-    expect(isRefused(await send(27))).toBe(false);
+    expect(isRefused(await send(spendingCoins(27)))).toBe(false);
+    expect(isRefused(await checkLimits(spendingCoins(27)))).toBe(true);
+    expect(isRefused(await send(spendingCoins(27)))).toBe(true);
+    // The same wallet in another spelling
+    const walletAddress = wallet.toUpperCase().replace("0X", "0x");
+    expect(isRefused(await send({ ...spendingCoins(27), walletAddress }))).toBe(true);
   });
 
-  it("doesn't count the same coins twice once the chain shows them", async () => {
-    await send(20);
-    mocks.getBalance.mockResolvedValue((4n * 10n ** 16n) / 3n); // $40
-    expect(isRefused(await send(25))).toBe(false);
+  it("holds when the price falls meanwhile", async () => {
+    await send(spendingCoins(27)); // 0.009 ETH
+    // 0.008 ETH more would leave 0.003 ETH. They were worth $9 before and are $8.10 now.
+    expect(isRefused(await send(spendingCoins(21.6, 2700)))).toBe(true);
   });
 
-  it("notices coins that left the wallet some other way", async () => {
-    await send(20);
-    mocks.getBalance.mockResolvedValue(10n ** 16n); // $30
-    expect(isRefused(await send(25))).toBe(true);
+  it("holds when the first write had no price", async () => {
+    const { native } = spendingCoins(27).quote;
+    const unpriced = { usd: null, knownUsd: 0, priced: [], text: "" };
+    const quote = { ...unpriced, native: native && { ...native, usd: 0 } };
+    await send(spending(null, { quote, approval: true }));
+    expect(isRefused(await send(spendingCoins(27)))).toBe(true);
   });
 
-  it("gets the coins of a failed write back", async () => {
-    await send(27, async () => ({ ...done, isError: true }));
-    expect(isRefused(await send(27))).toBe(false);
+  it("holds while a write is still running", async () => {
+    let finish = (_result: CallToolResult): void => undefined;
+    const running = new Promise<CallToolResult>((resolve) => {
+      finish = resolve;
+    });
+    const first = send(spendingCoins(27), () => running);
+    expect(isRefused(await send(spendingCoins(27)))).toBe(true);
+    finish({ ...done, isError: true });
+    await first;
+    // It failed, so its coins are there again
+    expect(isRefused(await send(spendingCoins(27)))).toBe(false);
+  });
+
+  it("goes by the chain when that shows less", async () => {
+    await send(spendingCoins(20));
+    mocks.getBalance.mockResolvedValue(parseEther("0.0134")); // $40
+    expect(isRefused(await checkLimits(spendingCoins(25)))).toBe(false);
+    mocks.getBalance.mockResolvedValue(parseEther("0.01")); // $30
+    expect(isRefused(await checkLimits(spendingCoins(25)))).toBe(true);
   });
 });
 

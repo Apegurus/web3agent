@@ -38,8 +38,8 @@ export async function restorePendingOperations(
     const createdAt = new Date(serialized.createdAt);
     const isTooOld = now - createdAt.getTime() > serialized.ttlMs;
     // Another version may read the saved values differently from what was shown for approval.
-    // Early 0.7.0 previews saved no spend and no quote.
-    const isIncomplete = !serialized.spend || !serialized.quote;
+    // Early 0.7.0 previews saved no spend, or not what its value was made of.
+    const isIncomplete = !serialized.spend || !serialized.quote?.priced;
     if (isTooOld || serialized.version !== VERSION || isIncomplete) {
       droppedEntries = true;
       appendAuditLog({

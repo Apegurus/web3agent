@@ -1,19 +1,13 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { type Address, formatEther, zeroAddress } from "viem";
+import type { Address } from "viem";
 import { getConfig } from "../config/env.js";
 import { getPublicClientCached } from "../evm/services.js";
-import { getTokenPriceUsd } from "../tokens/pricing.js";
 import { formatToolError } from "../utils/errors.js";
 import { getWalletState } from "../wallet/persistence.js";
+import { getUsableCoins, setCoinsAside } from "./coin-ledger.js";
 import { resolvePolicy } from "./config.js";
 import { evaluatePolicy } from "./engine.js";
-import {
-  commitReservation,
-  getUsableBalance,
-  releaseReservation,
-  reserveCoins,
-  reserveSpend,
-} from "./spend-tracker.js";
+import { commitReservation, releaseReservation, reserveSpend } from "./spend-tracker.js";
 import type { SpendQuote } from "./spend.js";
 
 export interface LimitedWrite {
@@ -24,39 +18,38 @@ export interface LimitedWrite {
   approval: boolean;
 }
 
-async function getReserveBalanceUsd({ quote, walletAddress }: LimitedWrite) {
+/** The chain's own coins in the wallet, for a write that spends some. null when nobody can say. */
+async function readCoins({ quote, walletAddress }: LimitedWrite): Promise<bigint | null> {
   if (!quote.native || !walletAddress) return null;
-  const { chainId } = quote.native;
   try {
-    const [balance, price] = await Promise.all([
-      getPublicClientCached(chainId).getBalance({ address: walletAddress as Address }),
-      getTokenPriceUsd(zeroAddress, chainId),
-    ]);
-    return price === null ? null : Number(formatEther(balance)) * price;
+    const client = getPublicClientCached(quote.native.chainId);
+    return await client.getBalance({ address: walletAddress as Address });
   } catch (e: unknown) {
     process.stderr.write(`[policy] Could not read the wallet balance: ${e}\n`);
     return null;
   }
 }
 
-function getUsableBalanceUsd(
-  { quote, walletAddress }: LimitedWrite,
-  chainBalanceUsd: number | null
-) {
-  if (!quote.native || chainBalanceUsd === null) return chainBalanceUsd;
-  return getUsableBalance(`${quote.native.chainId}:${walletAddress}`, chainBalanceUsd);
+function getLedgerName({ quote, walletAddress }: LimitedWrite): string {
+  return `${quote.native?.chainId}:${walletAddress?.toLowerCase()}`;
 }
 
-function refuseOverLimit(
-  { toolName, quote, approval }: LimitedWrite,
-  walletBalanceUsd: number | null
-): CallToolResult | null {
+/** What the wallet can still spend of the chain's own coin, at the price of the quote. */
+function getUsableUsd(write: LimitedWrite, coins: bigint | null): number | null {
+  const { native } = write.quote;
+  if (!native || coins === null) return null;
+  const usable = getUsableCoins(getLedgerName(write), coins);
+  return (Number(usable) / Number(native.amount)) * native.usd;
+}
+
+function refuseOverLimit(write: LimitedWrite, coins: bigint | null): CallToolResult | null {
+  const { toolName, quote, approval } = write;
   const decision = evaluatePolicy(resolvePolicy(getConfig()), {
     toolName,
     usd: quote.usd,
     knownUsd: quote.knownUsd,
     nativeUsd: quote.native?.usd ?? 0,
-    walletBalanceUsd,
+    walletBalanceUsd: getUsableUsd(write, coins),
     approval,
   });
   if (decision.action !== "deny") return null;
@@ -81,7 +74,7 @@ function refuseOtherWallet({ toolName, walletAddress }: LimitedWrite): CallToolR
 
 /** The refusal to return to the caller, or null when the write is within the spending limits. */
 export async function checkLimits(write: LimitedWrite): Promise<CallToolResult | null> {
-  return refuseOverLimit(write, getUsableBalanceUsd(write, await getReserveBalanceUsd(write)));
+  return refuseOverLimit(write, await readCoins(write));
 }
 
 /** Runs a write if the spending limits allow it, and counts its value when it succeeds. */
@@ -90,17 +83,16 @@ export async function runWithinLimits(
   run: () => Promise<CallToolResult>
 ): Promise<CallToolResult> {
   const { toolName, quote, walletAddress } = write;
-  const chainBalanceUsd = await getReserveBalanceUsd(write);
+  const coins = await readCoins(write);
 
   // Nothing may wait from here until the write runs: two writes would share one budget.
-  const balanceUsd = getUsableBalanceUsd(write, chainBalanceUsd);
-  const refusal = refuseOtherWallet(write) ?? refuseOverLimit(write, balanceUsd);
+  const refusal = refuseOtherWallet(write) ?? refuseOverLimit(write, coins);
   if (refusal) return refusal;
   const reservation =
     quote.knownUsd > 0 ? reserveSpend(toolName, quote.knownUsd, walletAddress) : null;
   const finishCoins =
-    quote.native && balanceUsd !== null
-      ? reserveCoins(`${quote.native.chainId}:${walletAddress}`, balanceUsd, quote.native.usd)
+    quote.native && coins !== null
+      ? setCoinsAside(getLedgerName(write), coins, BigInt(quote.native.amount))
       : null;
 
   let succeeded = false;

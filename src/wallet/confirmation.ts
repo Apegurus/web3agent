@@ -107,7 +107,7 @@ export class ConfirmationQueueManager {
     executor: OperationExecutor,
     walletAddress?: string,
     spend: PendingOperation["spend"] = { kind: "unknown" },
-    quote: PendingOperation["quote"] = { usd: null, knownUsd: 0, text: "" }
+    quote: PendingOperation["quote"] = { usd: null, knownUsd: 0, priced: [], text: "" }
   ): { queued: boolean; id: string | null; summary: string } {
     if (!this.enabled) {
       return {
