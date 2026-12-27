@@ -6,6 +6,7 @@ export const uniswapV4ProgressSchema = z
   .object({
     completed: z
       .record(
+        z.string(),
         z.discriminatedUnion("kind", [
           z.object({
             dataHash: uniswapV4PoolIdSchema.describe("Verified transaction input hash"),

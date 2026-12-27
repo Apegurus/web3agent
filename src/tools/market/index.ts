@@ -1,4 +1,4 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import type { ToolDefinition } from "../register.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import { getFundingRates, getKlines, getOrderBook, getTicker } from "./binance.js";

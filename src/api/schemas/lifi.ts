@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { addressSchema, tokenAmountSchema } from "./common.js";
+import { addressSchema, required, tokenAmountSchema } from "./common.js";
 
 const lifiBridgeFields = {
-  fromChainId: z.number({ required_error: "fromChainId is required" }).describe("Source chain ID"),
-  toChainId: z.number({ required_error: "toChainId is required" }).describe("Destination chain ID"),
+  fromChainId: z.number(required("fromChainId")).describe("Source chain ID"),
+  toChainId: z.number(required("toChainId")).describe("Destination chain ID"),
   slippagePct: z
     .number()
     .min(0)

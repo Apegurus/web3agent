@@ -1,8 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { emptyInputSchema } from "../api/schemas/common.js";
 import type { RiskLevel } from "../policy/types.js";
 import type { ToolCategory } from "../runtime/types.js";
+import { zodToJsonSchema } from "../utils/json-schema.js";
 import { listSupportedChains, serverStatus } from "./utility/index.js";
 import {
   transactionConfirm,

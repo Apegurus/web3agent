@@ -29,7 +29,7 @@ export const ccxtArgsSchema = z
   );
 
 export const ccxtParamsSchema = z
-  .record(z.unknown())
+  .record(z.string(), z.unknown())
   .optional()
   .describe(
     "Optional CCXT params object passed as the final argument when the target method accepts exchange-specific overrides"

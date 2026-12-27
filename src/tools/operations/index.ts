@@ -1,6 +1,6 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { prepareOperation, resumeOperation } from "../../api/operations.js";
 import type { ToolDefinition } from "../../tools/register.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import { prepareOperationSchema, resumeOperationSchema } from "./schemas.js";
 

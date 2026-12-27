@@ -1,7 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Hex } from "viem";
 import { createPublicClient, keccak256, toHex, zeroAddress } from "viem";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import {
   JobStatus,
   erc20ApproveAbi,
@@ -12,6 +11,7 @@ import {
 import { getTransportForChain } from "../../config/wallet-factory.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateAddress, validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";

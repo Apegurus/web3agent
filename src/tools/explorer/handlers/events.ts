@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import type { EtherscanEventLog } from "../../../api/explorer/etherscan/types.js";
 import { normalizeEtherscanEventLog } from "../../../api/explorer/events.js";
+import { zodToJsonSchema } from "../../../utils/json-schema.js";
 import type { ToolDefinition } from "../../register.js";
 import { createToolHandler } from "../../shared/handler-factory.js";
 import { explorerGetEventLogsByTopicsSchema, explorerGetEventLogsSchema } from "../schemas.js";

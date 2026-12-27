@@ -1,5 +1,4 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { getConfig } from "../../config/env.js";
 import { resolvePolicy } from "../../policy/config.js";
 import type { ToolCategory } from "../../runtime/types.js";
@@ -7,6 +6,7 @@ import { estimateTokenUsd } from "../../tokens/pricing.js";
 import { lookupTokenByAddress } from "../../tokens/registry.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";

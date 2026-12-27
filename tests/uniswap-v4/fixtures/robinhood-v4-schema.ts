@@ -98,7 +98,7 @@ export const robinhoodV4FixtureSchema = z.object({
     positionManager: addressSchema,
   }),
   eventOtherPoolId: hexSchema,
-  evidence: z.record(z.string()),
+  evidence: z.record(z.string(), z.string()),
   live: z.object({
     eventPageSize: z.number().int().positive(),
     poolId: hexSchema,

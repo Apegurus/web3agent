@@ -1,4 +1,4 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 
 import {
   uniswapV4CalculatePositionSchema,

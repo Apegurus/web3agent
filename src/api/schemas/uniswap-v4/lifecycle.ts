@@ -188,7 +188,7 @@ const uniswapV4ResumeStateDataSchema = resumeStateBaseSchema.extend({
   typedDataHashes: z
     .array(uniswapV4PoolIdSchema)
     .describe("Canonical hashes of exact EIP-712 payloads"),
-  plan: z.record(z.unknown()).describe("Canonical serialized lifecycle plan facts"),
+  plan: z.record(z.string(), z.unknown()).describe("Canonical serialized lifecycle plan facts"),
   progress: uniswapV4ProgressSchema,
   stateVersion: z.literal(3).describe("Inner Uniswap v4 external resume-state version"),
   actionResults: operationActionResultsMapSchema.describe(

@@ -1,6 +1,5 @@
 import { type LiFiStep, getChains, getQuote } from "@lifi/sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { prepareBridgeIntent } from "../../api/intents.js";
 import { emptyInputSchema } from "../../api/schemas/common.js";
 import { ensureLifiInitialized } from "../../lifi/config.js";
@@ -8,6 +7,7 @@ import { executeLifiRoute } from "../../lifi/route-execution.js";
 import { assertAddress } from "../../operations/validation.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";

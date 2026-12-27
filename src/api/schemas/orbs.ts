@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { addressSchema, chainIdOptionalSchema, hexSchema, tokenAmountSchema } from "./common.js";
+import {
+  addressSchema,
+  chainIdOptionalSchema,
+  hexSchema,
+  required,
+  tokenAmountSchema,
+} from "./common.js";
 
 export const orbsGetQuoteSchema = tokenAmountSchema.extend({
   chainId: chainIdOptionalSchema,
@@ -24,10 +30,8 @@ export const orbsPrepareSwapIntentSchema = orbsGetQuoteSchema.extend({
 
 export const orbsGetRequiredApprovalsSchema = z.object({
   chainId: chainIdOptionalSchema,
-  fromToken: z.string({ required_error: "fromToken is required" }).describe("Source token address"),
-  fromAmount: z
-    .string({ required_error: "fromAmount is required" })
-    .describe("Amount in smallest token units"),
+  fromToken: z.string(required("fromToken")).describe("Source token address"),
+  fromAmount: z.string(required("fromAmount")).describe("Amount in smallest token units"),
   account: addressSchema.describe("User wallet address"),
   mode: z
     .enum(["swap", "order"])
@@ -43,7 +47,7 @@ export const orbsGetRequiredApprovalsSchema = z.object({
 
 export const orbsSubmitSignedSwapSchema = z.object({
   chainId: chainIdOptionalSchema,
-  quote: z.record(z.unknown()).describe("Quote object from orbs_get_quote"),
+  quote: z.record(z.string(), z.unknown()).describe("Quote object from orbs_get_quote"),
   signature: hexSchema
     .refine((v) => v.length >= 132, {
       message: "signature must be at least 65 bytes (132 hex characters + 0x prefix)",
@@ -53,10 +57,8 @@ export const orbsSubmitSignedSwapSchema = z.object({
 
 export const orbsSwapStatusSchema = z.object({
   chainId: chainIdOptionalSchema,
-  sessionId: z
-    .string({ required_error: "sessionId is required" })
-    .describe("Session ID from swap submission"),
-  user: z.string({ required_error: "user is required" }).describe("User wallet address"),
+  sessionId: z.string(required("sessionId")).describe("Session ID from swap submission"),
+  user: z.string(required("user")).describe("User wallet address"),
   maxAttempts: z.number().optional().describe("Max polling attempts (default 20)"),
 });
 
@@ -104,13 +106,11 @@ export const orbsPrepareOrderIntentSchema = orbsPlaceOrderSchema.extend({
 export const orbsPlaceTwapSchema = tokenAmountSchema.extend({
   chainId: chainIdOptionalSchema,
   chunks: z
-    .number({ required_error: "chunks is required" })
+    .number(required("chunks"))
     .int()
     .min(1)
     .describe("Number of chunks to split the order into"),
-  fillDelay: z
-    .number({ required_error: "fillDelay is required" })
-    .describe("Delay between chunk fills in seconds"),
+  fillDelay: z.number(required("fillDelay")).describe("Delay between chunk fills in seconds"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
   exactApproval: z
     .boolean()
@@ -125,7 +125,7 @@ export const orbsPrepareTwapIntentSchema = orbsPlaceTwapSchema.extend({
 export const orbsPlaceLimitSchema = tokenAmountSchema.extend({
   chainId: chainIdOptionalSchema,
   toMinAmount: z
-    .string({ required_error: "toMinAmount is required" })
+    .string(required("toMinAmount"))
     .describe("Minimum output amount in smallest token units"),
   expiry: z.number().optional().describe("Order expiry in seconds from now (default 86400 = 24h)"),
   slippageBps: z.number().optional().describe("Slippage tolerance in BPS (default 500 = 5%)"),
@@ -141,7 +141,7 @@ export const orbsPrepareLimitIntentSchema = orbsPlaceLimitSchema.extend({
 
 export const orbsSubmitSignedOrderSchema = z.object({
   submitUrl: z.string().describe("Submit URL from prepare step"),
-  order: z.record(z.unknown()).describe("Order witness object from prepare step"),
+  order: z.record(z.string(), z.unknown()).describe("Order witness object from prepare step"),
   signature: hexSchema
     .refine((v) => v.length >= 132, {
       message: "signature must be at least 65 bytes (132 hex characters + 0x prefix)",

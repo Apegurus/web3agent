@@ -1,7 +1,7 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { emptyInputSchema } from "../../api/schemas/common.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import type { ToolDefinition } from "../../tools/register.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import {
   evmApproveTokenSpending,
   evmGetAllowance,

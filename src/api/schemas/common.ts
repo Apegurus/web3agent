@@ -1,24 +1,31 @@
 import { type Hex, isAddress, isHex } from "viem";
 import { z } from "zod";
 
+/** Names a missing field; any other problem keeps zod's own message. */
+export const required = (field: string) => ({
+  error: (issue: { input?: unknown }) =>
+    issue.input === undefined ? `${field} is required` : undefined,
+});
+
 export const addressSchema = z
   .string()
   .describe("Valid EVM address (0x-prefixed, checksummed)")
   .refine((value) => isAddress(value), {
     message: "must be a valid EVM address",
-  }) as z.ZodType<Hex>;
+  }) as z.ZodType<Hex, Hex>;
 
 export const hexSchema = z
   .string()
   .describe("Hex-encoded data (0x-prefixed)")
   .refine((value) => isHex(value), {
     message: "must be a valid 0x-prefixed hex string",
-  }) as z.ZodType<Hex>;
+  }) as z.ZodType<Hex, Hex>;
 
 export const typedDataPayloadSchema = z.object({
-  domain: z.record(z.unknown()).describe("EIP-712 domain object"),
+  domain: z.record(z.string(), z.unknown()).describe("EIP-712 domain object"),
   types: z
     .record(
+      z.string(),
       z.array(
         z.object({
           name: z.string().describe("Field name"),
@@ -28,7 +35,7 @@ export const typedDataPayloadSchema = z.object({
     )
     .describe("EIP-712 type definitions"),
   primaryType: z.string().describe("Primary type name"),
-  message: z.record(z.unknown()).describe("Typed data message"),
+  message: z.record(z.string(), z.unknown()).describe("Typed data message"),
 });
 
 export const preparedTransactionRequestSchema = z.object({
@@ -82,26 +89,20 @@ export const preparedActionSchema = z.union([
 export const operationActionResultSchema = z.union([
   z.object({
     type: z.literal("transaction").describe("Action type discriminator"),
-    txHash: z
-      .string({ required_error: "txHash is required" })
-      .describe("Confirmed transaction hash"),
+    txHash: z.string(required("txHash")).describe("Confirmed transaction hash"),
     status: z.literal("confirmed").describe("Transaction confirmation status"),
   }),
   z.object({
     type: z.literal("signature").describe("Action type discriminator"),
-    signature: z
-      .string({ required_error: "signature is required" })
-      .describe("EIP-712 typed-data signature"),
+    signature: z.string(required("signature")).describe("EIP-712 typed-data signature"),
   }),
   z.object({
     type: z.literal("messageSignature").describe("Action type discriminator"),
-    signature: z
-      .string({ required_error: "signature is required" })
-      .describe("Personal message signature"),
+    signature: z.string(required("signature")).describe("Personal message signature"),
   }),
 ]);
 
-export const operationActionResultsMapSchema = z.record(operationActionResultSchema);
+export const operationActionResultsMapSchema = z.record(z.string(), operationActionResultSchema);
 
 // --- Shared base schemas ---
 
@@ -137,7 +138,7 @@ export const emptyInputSchema = z.object({});
 
 export const resumeStateBaseSchema = z.object({
   summary: z.string().optional().describe("Operation summary"),
-  intent: z.record(z.unknown()).optional().describe("Original intent data"),
-  meta: z.record(z.unknown()).optional().describe("Operation metadata"),
+  intent: z.record(z.string(), z.unknown()).optional().describe("Original intent data"),
+  meta: z.record(z.string(), z.unknown()).optional().describe("Operation metadata"),
   actionResults: operationActionResultsMapSchema.optional().describe("Completed action results"),
 });

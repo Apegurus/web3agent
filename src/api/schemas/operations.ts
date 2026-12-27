@@ -6,6 +6,7 @@ import {
   preparedActionSchema,
   preparedSignTypedDataActionSchema,
   preparedTransactionActionSchema,
+  required,
   resumeStateBaseSchema,
 } from "./common.js";
 import {
@@ -50,7 +51,7 @@ export const orbsSwapResumeStateStateSchema = resumeStateBaseSchema.extend({
     .regex(/^v1\.[0-9a-f]{16}\.[0-9a-f]{64}$/)
     .describe("Versioned integrity tag for immutable Orbs swap plan and dispatch fields"),
   chainId: integerChainIdSchema.describe("Chain ID for the swap"),
-  quote: z.record(z.unknown()).describe("Orbs Liquidity Hub quote object"),
+  quote: z.record(z.string(), z.unknown()).describe("Orbs Liquidity Hub quote object"),
   approvalActions: z
     .array(preparedTransactionActionSchema)
     .describe("Pending ERC-20 approval actions"),
@@ -62,7 +63,7 @@ export const orbsSpotOrderResumeStateStateSchema = resumeStateBaseSchema.extend(
     .string()
     .regex(/^v1\.[0-9a-f]{16}\.[0-9a-f]{64}$/)
     .describe("Versioned integrity tag for immutable Orbs order plan and dispatch fields"),
-  order: z.record(z.unknown()).describe("Spot order typed data object"),
+  order: z.record(z.string(), z.unknown()).describe("Spot order typed data object"),
   submitUrl: z.string().describe("API URL for submitting the signed order"),
   approvalActions: z
     .array(preparedTransactionActionSchema)
@@ -123,8 +124,8 @@ export const operationResumeStateSchema = z.object({
   integration: z
     .enum(["orbs", "lifi", "uniswap-v4", "zeroex"])
     .describe("Integration name (e.g. 'orbs', 'lifi', 'uniswap-v4')"),
-  kind: z.string({ required_error: "kind is required" }).describe("Action type"),
-  state: z.record(z.unknown()).describe("Opaque resume state from previous call"),
+  kind: z.string(required("kind")).describe("Action type"),
+  state: z.record(z.string(), z.unknown()).describe("Opaque resume state from previous call"),
 });
 
 export const prepareOperationSchema = z.union([

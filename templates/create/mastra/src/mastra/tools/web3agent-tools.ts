@@ -27,9 +27,11 @@ const simulatePreparedTransactionSchema = z.object({
 });
 
 const resumePreparedOperationSchema = z.object({
-  resumeState: z.record(z.unknown()).describe("Opaque resume state returned by prepareOperation."),
+  resumeState: z
+    .record(z.string(), z.unknown())
+    .describe("Opaque resume state returned by prepareOperation."),
   actionResults: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .describe("Completed wallet action results keyed by action ID."),
 });
 

@@ -1,10 +1,10 @@
 import { zeroAddress } from "viem";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { Web3AgentError } from "../../api/errors.js";
 import { getConfig } from "../../config/env.js";
 import { prepareLifiRoute } from "../../lifi/route-execution.js";
 import { assertAddress } from "../../operations/validation.js";
 import { formatToolErrorFromUnknown, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";

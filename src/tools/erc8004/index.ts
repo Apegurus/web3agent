@@ -1,6 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { type Hex, createPublicClient } from "viem";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { getConfig } from "../../config/env.js";
 import { getTransportForChain } from "../../config/wallet-factory.js";
 import {
@@ -12,6 +11,7 @@ import {
 import { buildRegistrationJson, validateRegistrationJson } from "../../erc8004/registration.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { resilientFetch } from "../../utils/resilient-fetch.js";
 import { isCallToolResult } from "../../utils/tool-results.js";
 import { validateAddress, validateInput } from "../../utils/validation.js";
