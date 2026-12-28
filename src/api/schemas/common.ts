@@ -16,6 +16,15 @@ export const tokenUnits = (field: string) =>
       "must be a whole number in the token's smallest unit, such as 1000000 for 1 USDC"
     );
 
+/** An amount of a chain's own coin in ether units, which have 18 decimals. */
+export const coinAmount = (field: string) =>
+  z
+    .string(required(field))
+    .regex(
+      /^(\d+(\.\d{0,18}0*)?|\.\d{1,18}0*)$/,
+      "must be a number of coins with at most 18 decimals, such as 0.05 for 0.05 ETH"
+    );
+
 export const addressSchema = z
   .string()
   .describe("Valid EVM address (0x-prefixed, checksummed)")

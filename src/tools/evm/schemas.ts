@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { chainIdOptionalSchema, required, tokenUnits } from "../../api/schemas/common.js";
+import {
+  chainIdOptionalSchema,
+  coinAmount,
+  required,
+  tokenUnits,
+} from "../../api/schemas/common.js";
 
 export const evmGetBalanceSchema = z.object({
   address: z.string(required("address")).describe("Wallet address or ENS name"),
@@ -91,7 +96,7 @@ export const evmWriteContractSchema = z.object({
   contractAddress: z.string(required("contractAddress")).describe("Contract address"),
   functionName: z.string(required("functionName")).describe("State-changing function name"),
   args: z.array(z.string()).optional().describe("Function arguments as strings"),
-  value: z.string().optional().describe("Optional native amount in ether units"),
+  value: coinAmount("value").optional().describe("Optional native amount in ether units"),
   abiJson: z.string().optional().describe("Optional ABI JSON string"),
   abiLabel: z.string().optional().describe("Label of a registered ABI (from evm_register_abi)"),
   chainId: chainIdOptionalSchema,
@@ -99,7 +104,7 @@ export const evmWriteContractSchema = z.object({
 
 export const evmTransferNativeSchema = z.object({
   to: z.string(required("to")).describe("Recipient address or ENS name"),
-  amount: z.string(required("amount")).describe("Amount in ether units"),
+  amount: coinAmount("amount").describe("Amount in ether units"),
   chainId: chainIdOptionalSchema,
 });
 

@@ -264,6 +264,38 @@ describe("tools that write", () => {
     expect(executeWrite).not.toHaveBeenCalled();
   });
 
+  const transfer = ["evm_transfer_native", evmTransfer, "amount"] as const;
+  const call = [
+    "evm_write_contract",
+    { chainId: 8453, contractAddress: TOKEN, functionName: "deposit" },
+    "value",
+  ] as const;
+  it.each([transfer, call])("%s takes only coin amounts that exist", async (name, input, field) => {
+    const tooFine = ["0.0000000000000000006", "1.0000000000000000001", ".0000000000000000001"];
+    for (const amount of [...tooFine, "-1", "1e3", "0x64", "0,5", ".", " 1", ""]) {
+      const { structuredContent } = await runtime.invokeTool(name, { ...input, [field]: amount });
+      expect(structuredContent).toMatchObject({
+        error: { code: "INVALID_PARAMS", message: expect.stringContaining(field) },
+      });
+    }
+    expect(executeWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2", "2000000000000000000"],
+    ["0.05", "50000000000000000"],
+    [".5", "500000000000000000"],
+    ["5.", "5000000000000000000"],
+    ["0.000000000000000001", "1"],
+    ["1.50000000000000000000", "1500000000000000000"],
+  ])("takes %s coins as %s of the smallest unit", async (amount, units) => {
+    for (const [name, input, field] of [transfer, call]) {
+      await runtime.invokeTool(name, { ...input, [field]: amount });
+      const spend = vi.mocked(executeWrite).mock.lastCall?.[0].spend;
+      expect(spend).toMatchObject({ amounts: [{ token: zeroAddress, amount: units }] });
+    }
+  });
+
   it("says who gets collected Uniswap fees", async () => {
     await runtime.invokeTool("uniswap_v4_collect_fees", { ...collectFees, recipient: SOMEONE });
     expect(vi.mocked(executeWrite).mock.calls[0][0].description).toContain(`paying ${SOMEONE}`);

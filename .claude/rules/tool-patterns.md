@@ -46,7 +46,7 @@ export const myToolSchema = z.object({
 });
 ```
 
-Available bases: `chainIdOptionalSchema`, `tokenPairSchema` (fromToken + toToken), `tokenAmountSchema` (+ fromAmount), `tokenEstimateSchema` (+ decimals + USD values). For any other token amount, use `tokenUnits("field")`: it takes only whole numbers of the smallest unit.
+Available bases: `chainIdOptionalSchema`, `tokenPairSchema` (fromToken + toToken), `tokenAmountSchema` (+ fromAmount), `tokenEstimateSchema` (+ decimals + USD values). For any other token amount, use `tokenUnits("field")`: it takes only whole numbers of the smallest unit. For an amount of the chain's own coin in ether units, use `coinAmount("field")`.
 
 ## Field Naming Convention
 
