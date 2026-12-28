@@ -1,7 +1,13 @@
+import { maxUint256 } from "viem";
 import { z } from "zod";
-import { uint256DecimalSchema } from "../api/schemas/uniswap-v4/primitives.js";
 
 const addressSchema = z.string().regex(/^0x[\da-fA-F]{40}$/);
+
+/** x402 also takes amounts that start with zeros. The approval shows them without. */
+const amountSchema = z
+  .string()
+  .refine((amount) => /^\d{1,78}$/.test(amount) && BigInt(amount) <= maxUint256)
+  .transform((amount) => BigInt(amount).toString());
 
 export const x402ApprovedPaymentSchema = z.object({
   network: z
@@ -9,7 +15,7 @@ export const x402ApprovedPaymentSchema = z.object({
     .regex(/^eip155:\d+$/)
     .describe("Network of the approved offer, e.g. eip155:8453"),
   asset: addressSchema.describe("Token contract of the approved offer"),
-  amount: uint256DecimalSchema.describe("Approved amount in the token's smallest units"),
+  amount: amountSchema.describe("Approved amount in the token's smallest units"),
 });
 
 /** An offer x402 can sign. It checks most of this itself, but only after the approval. */

@@ -153,6 +153,14 @@ describe("x402 tools", () => {
     expect(payments).toMatchObject([{ amount: "10000" }]);
   });
 
+  it("pays an offer whose amount starts with zeros", async () => {
+    const padded = { ...offer, amount: "9000".padStart(78, "0") };
+    const payments = startServer(askForPayment(paymentRequest(padded, offer)));
+
+    expect(await callTool("x402_fetch")).toMatchObject({ body: "content" });
+    expect(payments.map(({ amount }) => Number(amount))).toEqual([9000]);
+  });
+
   it.each([
     ["with another payment scheme", { scheme: "upto" }],
     ["on Solana", { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" }],
@@ -161,6 +169,7 @@ describe("x402 tools", () => {
     ["without a token", { asset: undefined }],
     ["with a decimal amount", { amount: "0.01" }],
     ["with an amount above 256 bits", { amount: (2n ** 256n).toString() }],
+    ["with an amount of 79 digits", { amount: "9000".padStart(79, "0") }],
     ["without a recipient", { payTo: undefined }],
     ["with a recipient that starts with 0X", { payTo: offer.payTo.toUpperCase() }],
     ["without a time limit", { maxTimeoutSeconds: undefined }],
