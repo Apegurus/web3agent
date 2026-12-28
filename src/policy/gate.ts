@@ -91,7 +91,7 @@ export async function runWithinLimits(
   const reservation =
     quote.knownUsd > 0 ? reserveSpend(toolName, quote.knownUsd, walletAddress) : null;
   const finishCoins =
-    quote.native && coins !== null
+    quote.native && walletAddress
       ? setCoinsAside(getLedgerName(write), coins, BigInt(quote.native.amount))
       : null;
 

@@ -169,6 +169,16 @@ describe("the reserve, when writes follow each other closely", () => {
     expect(isRefused(await send(spendingCoins(27)))).toBe(true);
   });
 
+  it("holds when nobody knew the price or the balance at the first write", async () => {
+    const { native } = spendingCoins(27).quote;
+    const unpriced = { usd: null, knownUsd: 0, priced: [], text: "" };
+    const quote = { ...unpriced, native: native && { ...native, usd: 0 } };
+    mocks.getBalance.mockRejectedValueOnce(new Error("offline"));
+    expect(await send(spending(null, { quote, approval: true }))).toBe(done);
+    expect(isRefused(await checkLimits(spendingCoins(27)))).toBe(true);
+    expect(isRefused(await send(spendingCoins(27)))).toBe(true);
+  });
+
   it("holds while a write is still running", async () => {
     let finish = (_result: CallToolResult): void => undefined;
     const running = new Promise<CallToolResult>((resolve) => {
