@@ -28,7 +28,9 @@ interface AllowanceRequest {
 
 /** The nodes behind one address don't all know a new block at once, so it can take a few tries. */
 function askAboutBlock<T>(ask: () => Promise<T>): Promise<T> {
-  return withRetry(ask, { delay: 1_000, retryCount: 15 });
+  // A server that is silent makes each try take long, and other swaps and orders wait meanwhile
+  const end = Date.now() + 15_000;
+  return withRetry(ask, { delay: 1_000, retryCount: 15, shouldRetry: () => Date.now() < end });
 }
 
 async function raiseAllowance({ chainId, account, token, spender, amount }: AllowanceRequest) {
@@ -76,7 +78,7 @@ async function raiseAllowance({ chainId, account, token, spender, amount }: Allo
     // Some tokens refuse without an error, so only the result counts. It can be less than `to` when
     // an open order uses a part of it in the same block.
     const result = await readAllowance(blockNumber);
-    if (to > from ? result <= from : result >= from) {
+    if (to === 0n ? result > 0n : result <= from) {
       throw new Error(`Approval transaction ${hash} left the allowance at ${result}`);
     }
   };

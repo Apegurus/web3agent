@@ -43,10 +43,14 @@ interface TokenRules {
   answerChange?: () => Hex;
   /** Fails every approval of an amount. */
   failure?: "before it is sent" | "on chain" | "without an error";
+  /** Doesn't even let an allowance go to zero, and doesn't say so. */
+  refusesReset?: boolean;
   /** What an open order takes in the block of an approval. */
   filled?: bigint;
   /** How often a node is asked for the block of an approval and doesn't know it yet. */
   unknownBlocks?: number;
+  /** How long the server is silent about the block of an approval before the request fails. */
+  silence?: number;
 }
 
 const encodeAnswer = (result: boolean) =>
@@ -83,6 +87,10 @@ function createToken(token: TokenRules): { spender: Hex; amount: bigint }[] {
       token.unknownBlocks -= 1;
       return failWith("header not found", -32_000)();
     }
+    if (isNewest && token.silence) {
+      await new Promise((resolve) => setTimeout(resolve, token.silence));
+      throw new Error("The request took too long");
+    }
     const allowance = isNewest ? token.allowance : allowanceBefore;
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: params[0].data });
     if (functionName === "approve") return approve(allowance, args[1]);
@@ -96,14 +104,15 @@ function createToken(token: TokenRules): { spender: Hex; amount: bigint }[] {
     approvals.push({ spender, amount });
     newestBlock += 1n;
     allowanceBefore = token.allowance;
-    if (amount === 0n) token.allowance = 0n;
-    else if (!isRefused && !token.failure) token.allowance = amount - (token.filled ?? 0n);
+    const isChanged = amount === 0n ? !token.refusesReset : !isRefused && !token.failure;
+    if (isChanged) token.allowance = amount;
+    if (token.allowance > 0n) token.allowance -= token.filled ?? 0n;
     return HASH;
   });
   return approvals;
 }
 
-/** Lets the time pass that retries take. */
+/** Lets a minute pass at once, for the retries. */
 async function withoutWaiting<T>(run: () => Promise<T>): Promise<T> {
   vi.useFakeTimers();
   const [result] = await Promise.allSettled([run(), vi.advanceTimersByTimeAsync(60_000)]);
@@ -236,16 +245,26 @@ describe("the allowance for an Orbs order", () => {
     expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
   });
 
+  it("has to be zero after a reset, whatever an open order uses in the same block", async () => {
+    const answerChange = () => encodeAnswer(false);
+    createToken({ allowance: 400n, answerChange, refusesReset: true, filled: 100n });
+    expect((await place()).structuredContent).toMatchObject({
+      error: { message: expect.stringContaining(`${HASH} left the allowance at 300`) },
+    });
+    expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
+  });
+
   it("can be used by an open order in the same block", async () => {
     createToken({ allowance: 400n, filled: 100n });
     expect((await place()).isError).toBe(false);
   });
 
   it.each([
-    ["is sent when the node takes a moment to know the new block", 5, 1],
-    ["isn't sent when nobody can say whether the approval worked", 99, 0],
-  ])("%s", async (_case, unknownBlocks, orders) => {
-    const approvals = createToken({ allowance: 0n, unknownBlocks });
+    ["is sent when the node takes a moment to know the new block", { unknownBlocks: 5 }, 1],
+    ["isn't sent when nobody can say whether the approval worked", { unknownBlocks: 99 }, 0],
+    ["gives up within a minute when the server is silent", { silence: 10_000 }, 0],
+  ])("%s", async (_case, trouble, orders) => {
+    const approvals = createToken({ allowance: 0n, ...trouble });
     expect((await place()).isError).toBe(orders === 0);
     expect(approvals).toHaveLength(1);
     expect(mocks.submitSpotOrder).toHaveBeenCalledTimes(orders);
