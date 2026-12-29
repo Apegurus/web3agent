@@ -1,11 +1,4 @@
-import {
-  BaseError,
-  type Hex,
-  HttpRequestError,
-  type HttpTransport,
-  TimeoutError,
-  parseTransaction,
-} from "viem";
+import { BaseError, type Hex, HttpRequestError, type HttpTransport, parseTransaction } from "viem";
 
 /** How long a node can lag behind. After that, a transaction is in a block or it was dropped. */
 const LAG_MS = 3 * 60_000;
@@ -49,10 +42,21 @@ function readNonce(transaction: Hex): number | null {
   }
 }
 
-/** Without a clear no from the server, a transaction can be on its way although sending failed. */
-function isRefusal(e: unknown): boolean {
-  if (e instanceof HttpRequestError) return e.status !== undefined && e.status < 500;
-  return !(e instanceof TimeoutError);
+/** What nodes say when they don't take a transaction, and gateways when they don't forward it. */
+const REFUSALS =
+  /nonce too|insufficient funds|account balance|underpriced|less than block base fee|intrinsic gas|execution reverted|rate limit|request limit|too many request|compute units/i;
+
+/**
+ * Whether the server clearly refused a transaction. Otherwise it can be on its way although sending
+ * failed. For example, a gateway can lose the answer of the node behind it, and some report that in
+ * the same form as an error of the node. viem doesn't tell the status of such an answer.
+ */
+function isRefused(e: unknown): boolean {
+  if (!(e instanceof BaseError)) return false;
+  if (REFUSALS.test(e.details)) return true;
+  // 408 is another way to say that an answer got lost
+  const status = e instanceof HttpRequestError ? (e.status ?? 0) : 0;
+  return status >= 400 && status < 500 && status !== 408;
 }
 
 /** Counts every transaction that this wallet sends on this chain, whichever tool it comes from. */
@@ -84,7 +88,7 @@ export function withTransactionCount(
         entry.end = Date.now() + LAG_MS;
         return hash;
       } catch (e: unknown) {
-        entry.end = isRefusal(e) ? 0 : Date.now() + LAG_MS;
+        entry.end = isRefused(e) ? 0 : Date.now() + LAG_MS;
         throw e;
       }
     };

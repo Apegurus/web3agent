@@ -1,44 +1,38 @@
-import {
-  type Hex,
-  HttpRequestError,
-  type HttpTransport,
-  TimeoutError,
-  createWalletClient,
-  custom,
-  parseTransaction,
-  zeroAddress,
-} from "viem";
+import { http, type Hex, createWalletClient, parseTransaction, zeroAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countSentTransactions, withTransactionCount } from "../../src/wallet/sent-transactions.js";
 
 const MINUTE = 60_000;
-const request = vi.fn();
+/** What the server answers to a transaction. viem's real transport reads it. */
+const receive = vi.fn<(transaction: Hex) => Promise<Response>>();
 let account = privateKeyToAccount(generatePrivateKey());
 
+const accept = async () => Response.json({ jsonrpc: "2.0", id: 1, result: "0x1234" });
+/** An error in the answer. Gateways use the same form for their own errors. */
+const failWith = (message: string, code = -32_000, status = 200) =>
+  Response.json({ jsonrpc: "2.0", id: 1, error: { code, message } }, { status });
+
 function createClient(chainId = 8453, options = {}) {
-  const transport = custom({ request }) as unknown as HttpTransport;
   return createWalletClient({
     account,
     chain: { ...base, id: chainId },
-    transport: withTransactionCount(transport, chainId, account.address, options),
+    transport: withTransactionCount(http("https://node.test"), chainId, account.address, options),
   });
 }
 
 /** A server that keeps a transaction waiting for its answer. */
 function delayAnswer() {
-  const sent: Hex[] = [];
   let answer: () => void = () => undefined;
-  const hash = new Promise<Hex>((resolve) => {
-    answer = () => resolve("0x1234");
+  const isReady = new Promise<void>((resolve) => {
+    answer = resolve;
   });
-  request.mockImplementation(({ method, params }) => {
-    if (method !== "eth_sendRawTransaction") return "0x1234";
-    sent.push(params[0]);
-    return hash;
+  receive.mockImplementation(async () => {
+    await isReady;
+    return accept();
   });
-  return { sent, answer };
+  return answer;
 }
 
 const send = (nonce: number, chainId?: number, options = {}) =>
@@ -53,11 +47,20 @@ const send = (nonce: number, chainId?: number, options = {}) =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   account = privateKeyToAccount(generatePrivateKey());
-  request.mockReset().mockResolvedValue("0x1234");
+  receive.mockReset().mockImplementation(accept);
+  vi.stubGlobal("fetch", async (_url: string, { body, signal }: RequestInit) => {
+    const { method, params } = JSON.parse(String(body));
+    if (method !== "eth_sendRawTransaction") return accept();
+    const isOver = new Promise<never>((_, reject) => {
+      signal?.addEventListener("abort", () => reject(new DOMException("too late", "AbortError")));
+    });
+    return await Promise.race([receive(params[0]), isOver]);
+  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("the count of sent transactions", () => {
@@ -103,9 +106,9 @@ describe("the count of sent transactions", () => {
   });
 
   it("includes one that the server hasn't answered yet", async () => {
-    const { sent, answer } = delayAnswer();
+    const answer = delayAnswer();
     const sending = send(7);
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledOnce());
     expect(countSentTransactions(8453, account.address)).toBe(8);
     vi.advanceTimersByTime(10 * MINUTE);
     expect(countSentTransactions(8453, account.address)).toBe(8);
@@ -119,35 +122,64 @@ describe("the count of sent transactions", () => {
     expect(countSentTransactions(8453, account.address)).toBe(0);
   });
 
-  it.each([
-    ["is silent", new TimeoutError({ body: {}, url: "" }), 8],
-    ["breaks the connection", new HttpRequestError({ url: "" }), 8],
-    ["has a problem", new HttpRequestError({ status: 502, url: "" }), 8],
-    ["is too busy", new HttpRequestError({ status: 429, url: "" }), 0],
-  ])("includes one that can be on its way when the server %s", async (_case, error, count) => {
-    request.mockImplementation(async ({ method }) => {
-      if (method === "eth_sendRawTransaction") throw error;
-      return "0x1234";
-    });
-    await expect(send(7)).rejects.toThrow(error.shortMessage);
-    expect(countSentTransactions(8453, account.address)).toBe(count);
+  it("includes one that the server never answers", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    receive.mockReturnValue(new Promise(() => undefined));
+    const sending = expect(send(7)).rejects.toThrow("took too long");
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await sending;
+    expect(countSentTransactions(8453, account.address)).toBe(8);
     vi.advanceTimersByTime(3 * MINUTE);
     expect(countSentTransactions(8453, account.address)).toBe(0);
   });
 
-  it("leaves out what the server refuses, and everything that isn't sent", async () => {
+  it.each([
+    ["breaks the connection", () => Promise.reject(new TypeError("fetch failed"))],
+    ["is a gateway without an answer", () => new Response("Bad Gateway", { status: 502 })],
+    ["says so in the form of a node", () => failWith("upstream timeout", -32_603, 504)],
+    ["uses the status 408 for that", () => new Response("Request Timeout", { status: 408 })],
+    ["has its own code for that", () => failWith("Request timeout on the free tier", 30, 408)],
+    ["takes too long to handle it", () => failWith("request timed out", -32_002)],
+    ["doesn't hear from the sequencer", () => failWith("context deadline exceeded")],
+    ["already has it", () => failWith("already known")],
+    ["answers with something else", () => new Response("<html>")],
+  ])("includes one that can be on its way when the server %s", async (_case, answer) => {
+    receive.mockImplementation(async () => answer());
+    await expect(send(7)).rejects.toThrow();
+    expect(receive).toHaveBeenCalledOnce();
+    expect(countSentTransactions(8453, account.address)).toBe(8);
+    vi.advanceTimersByTime(3 * MINUTE);
+    expect(countSentTransactions(8453, account.address)).toBe(0);
+  });
+
+  it.each([
+    ["is too busy", () => new Response("", { status: 429 })],
+    ["has a rate limit", () => failWith("over rate limit", -32_016, 429)],
+    ["counts requests", () => failWith("Too many request, try again later", 15, 429)],
+    ["says when it counts them", () => failWith("50/second request limit reached", -32_007)],
+    ["counts compute units", () => failWith("exceeded its compute units per second", 429, 429)],
+    ["knows a later one", () => failWith("nonce too low: next nonce 9, tx nonce 7")],
+    ["misses the ones before", () => failWith("nonce too high")],
+    ["sees too few coins", () => failWith("insufficient funds for gas * price + value")],
+    ["says that with status 500", () => failWith("insufficient funds", -32_000, 500)],
+    ["says that like Besu", () => failWith("Upfront cost exceeds account balance", -32_004)],
+    ["wants a higher fee", () => failWith("transaction underpriced: tip needed 25000000000")],
+    ["wants a fee for this block", () => failWith("max fee per gas less than block base fee")],
+    ["wants more gas", () => failWith("intrinsic gas too low")],
+    ["tried it", () => failWith("execution reverted", 3)],
+  ])("leaves out one that the server refuses because it %s", async (_case, answer) => {
+    receive.mockImplementation(async () => answer());
+    await expect(send(7)).rejects.toThrow();
+    expect(receive).toHaveBeenCalledOnce();
+    expect(countSentTransactions(8453, account.address)).toBe(0);
+  });
+
+  it("leaves out everything that isn't sent", async () => {
     await createClient().signMessage({ message: "hello" });
     await createClient().getChainId();
-    let sendings = 0;
-    request.mockImplementation(async ({ method }) => {
-      if (method !== "eth_sendRawTransaction") return "0x1234";
-      sendings += 1;
-      throw new Error("server error");
-    });
-    await expect(send(7)).rejects.toThrow("server error");
     expect(countSentTransactions(8453, account.address)).toBe(0);
-    // viem repeats other requests, but the first try can have worked although it failed here
-    expect(sendings).toBe(1);
   });
 
   it("never makes a transaction look like it failed", async () => {
@@ -167,30 +199,33 @@ describe("a transaction that has its number for itself", () => {
     ["comes before another one", exclusive, {}],
     ["meets one of its own kind", exclusive, exclusive],
   ])("never shares it when it %s", async (_case, first, second) => {
-    const { sent, answer } = delayAnswer();
+    const answer = delayAnswer();
     // While the server hasn't answered yet, and afterwards
     const sending = send(7, 8453, first);
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledOnce());
     await expect(send(7, 8453, second)).rejects.toThrow("just sent with the same nonce");
     answer();
     await sending;
     await expect(send(7, 8453, second)).rejects.toThrow("just sent with the same nonce");
-    expect(sent).toHaveLength(1);
+    expect(receive).toHaveBeenCalledOnce();
 
     await send(8, 8453, second);
     await send(7, 137, second);
     vi.advanceTimersByTime(3 * MINUTE);
     await send(7, 8453, second);
-    expect(sent).toHaveLength(4);
+    expect(receive).toHaveBeenCalledTimes(4);
+  });
+
+  it("never shares it with one whose answer got lost", async () => {
+    receive.mockImplementationOnce(async () => failWith("upstream timeout", -32_603, 504));
+    await expect(send(7)).rejects.toThrow("upstream timeout");
+    await expect(send(7, 8453, exclusive)).rejects.toThrow("just sent with the same nonce");
+    expect(receive).toHaveBeenCalledOnce();
   });
 
   it("can have the number of one that the server refused", async () => {
-    request.mockImplementation(async ({ method }) => {
-      if (method === "eth_sendRawTransaction") throw new Error("server error");
-      return "0x1234";
-    });
-    await expect(send(7)).rejects.toThrow("server error");
-    request.mockResolvedValue("0x1234");
+    receive.mockImplementationOnce(async () => failWith("insufficient funds"));
+    await expect(send(7)).rejects.toThrow("insufficient funds");
     expect(await send(7, 8453, exclusive)).toBe("0x1234");
   });
 

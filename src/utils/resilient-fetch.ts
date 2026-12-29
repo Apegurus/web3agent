@@ -11,6 +11,8 @@ export interface RetryConfig {
   maxRetries?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
+  /** When it is too late for another try, in milliseconds since 1970. */
+  until?: number;
 }
 
 export interface CircuitBreakerConfig {
@@ -30,6 +32,9 @@ interface CircuitBreakerState {
   openUntil: number;
   state: "closed" | "open" | "half-open";
 }
+
+/** How long to repeat an order or a swap. Later, somebody can already have placed it again. */
+export const SUBMISSION_RETRY_MS = 10_000;
 
 const MAX_CIRCUIT_BREAKERS = 100;
 const circuitBreakers = new Map<string, CircuitBreakerState>();
@@ -90,6 +95,7 @@ export async function resilientFetch(
   const maxRetries = config?.retry?.maxRetries ?? 3;
   const baseDelayMs = config?.retry?.baseDelayMs ?? 500;
   const maxDelayMs = config?.retry?.maxDelayMs ?? 10_000;
+  const until = config?.retry?.until ?? Number.POSITIVE_INFINITY;
   const failureThreshold = config?.circuitBreaker?.failureThreshold ?? 5;
   const cooldownMs = config?.circuitBreaker?.cooldownMs ?? 30_000;
   const label = config?.label ?? "default";
@@ -104,6 +110,16 @@ export async function resilientFetch(
     }
     cb.state = "half-open";
   }
+
+  /** Waits before the next try. Returns false when it is too late for one. */
+  const waitForRetry = async (attempt: number, problem: string, delay: number) => {
+    if (!(Date.now() + delay < until)) return false;
+    process.stderr.write(
+      `[resilient-fetch] ${label}: ${problem} on attempt ${attempt + 1}/${maxRetries + 1}, retrying in ${Math.round(delay)}ms\n`
+    );
+    await new Promise((r) => setTimeout(r, delay));
+    return Date.now() < until;
+  };
 
   let lastError: unknown;
 
@@ -129,11 +145,8 @@ export async function resilientFetch(
         }
         const retryAfter = extractRetryAfterMs(response);
         const delay = retryAfter ?? jitteredDelay(baseDelayMs, attempt, maxDelayMs);
-        process.stderr.write(
-          `[resilient-fetch] ${label}: ${response.status} on attempt ${attempt + 1}/${maxRetries + 1}, retrying in ${Math.round(delay)}ms\n`
-        );
-        await new Promise((r) => setTimeout(r, delay));
-        continue;
+        if (await waitForRetry(attempt, String(response.status), delay)) continue;
+        return response;
       }
 
       if (response.ok) {
@@ -153,7 +166,12 @@ export async function resilientFetch(
     } catch (error: unknown) {
       lastError = error;
 
-      if (!isRetryableError(error) || attempt >= maxRetries) {
+      const delay = jitteredDelay(baseDelayMs, attempt, maxDelayMs);
+      const canRetry =
+        isRetryableError(error) &&
+        attempt < maxRetries &&
+        (await waitForRetry(attempt, "network error", delay));
+      if (!canRetry) {
         cb.consecutiveFailures++;
         if (cb.consecutiveFailures >= failureThreshold) {
           cb.state = "open";
@@ -164,12 +182,6 @@ export async function resilientFetch(
         }
         throw error;
       }
-
-      const delay = jitteredDelay(baseDelayMs, attempt, maxDelayMs);
-      process.stderr.write(
-        `[resilient-fetch] ${label}: network error on attempt ${attempt + 1}/${maxRetries + 1}, retrying in ${Math.round(delay)}ms\n`
-      );
-      await new Promise((r) => setTimeout(r, delay));
     }
   }
 

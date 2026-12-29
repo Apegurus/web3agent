@@ -18,6 +18,8 @@ const ASKING_MS = 15_000;
 
 /** How long to wait for the wallet's earlier transactions. A dropped one counts for 3 minutes. */
 const WAITING_MS = 3.5 * 60_000;
+const WAITED_TOO_LONG =
+  "Another transaction of this wallet has been waiting for a block for more than 3 minutes. The allowance can only be changed after it.";
 
 interface AllowanceRequest {
   chainId: number;
@@ -43,18 +45,20 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 1_000));
 
 /**
  * Repeats a question, because the nodes behind one address don't all know a new block at once. A
- * question is one request, or some at the same time, so none starts after ASKING_MS.
+ * question is one request, or some at the same time, so none starts after ASKING_MS or after `end`.
  */
-async function keepAsking<T>(ask: () => Promise<T>): Promise<T> {
-  const end = Date.now() + ASKING_MS;
-  for (;;) {
+async function keepAsking<T>(ask: () => Promise<T>, end = Number.POSITIVE_INFINITY): Promise<T> {
+  const lastTry = Math.min(Date.now() + ASKING_MS, end);
+  let error: unknown = new Error(WAITED_TOO_LONG);
+  while (Date.now() < lastTry) {
     try {
       return await ask();
     } catch (e: unknown) {
+      error = e;
       await pause();
-      if (Date.now() >= end) throw e;
     }
   }
+  throw error;
 }
 
 async function raiseAllowance(request: AllowanceRequest) {
@@ -88,36 +92,35 @@ async function raiseAllowance(request: AllowanceRequest) {
    * The allowance in the newest block, or null while a transaction of the wallet is on its way,
    * because that could change the allowance.
    */
-  const readState = async (): Promise<AllowanceState | null> => {
-    const blockNumber = await keepAsking(() => reader.getBlockNumber({ cacheTime: 0 }));
-    const [allowance, nonce] = await keepAsking(() =>
-      Promise.all([
-        readAllowance(blockNumber),
-        reader.getTransactionCount({ address, blockNumber }),
-      ])
+  const readState = async (end: number): Promise<AllowanceState | null> => {
+    const blockNumber = await keepAsking(() => reader.getBlockNumber({ cacheTime: 0 }), end);
+    const [allowance, nonce] = await keepAsking(
+      () =>
+        Promise.all([
+          readAllowance(blockNumber),
+          reader.getTransactionCount({ address, blockNumber }),
+        ]),
+      end
     );
     // The node that answers can lag behind, and then it doesn't know what web3agent just sent
     if (nonce < countSentTransactions(chainId, address)) return null;
     const state = { allowance, blockNumber, nonce };
     if (isUnlimited(allowance)) return state;
     // The approval gets the next number, so nothing else may be waiting for a block
-    const pending = await keepAsking(() =>
-      reader.getTransactionCount({ address, blockTag: "pending" })
+    const pending = await keepAsking(
+      () => reader.getTransactionCount({ address, blockTag: "pending" }),
+      end
     );
     return nonce < pending ? null : state;
   };
 
+  /** Looks until nothing is on its way any more. keepAsking ends that when it takes too long. */
   const waitForState = async (): Promise<AllowanceState> => {
     const end = Date.now() + WAITING_MS;
     for (;;) {
-      const state = await readState();
+      const state = await readState(end);
       if (state && Date.now() < end) return state;
       await pause();
-      if (Date.now() >= end) {
-        throw new Error(
-          "Another transaction of this wallet has been waiting for a block for more than 3 minutes. The allowance can only be changed after it."
-        );
-      }
     }
   };
 

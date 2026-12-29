@@ -1,4 +1,4 @@
-import { resilientFetch } from "../utils/resilient-fetch.js";
+import { SUBMISSION_RETRY_MS, resilientFetch } from "../utils/resilient-fetch.js";
 import { getSpotApiUrl } from "./spot-config.js";
 
 export interface SpotSubmitParams {
@@ -32,6 +32,7 @@ export async function submitSpotOrder(params: SpotSubmitParams): Promise<SpotSub
     status: "pending",
   });
 
+  const deadline = Number(params.order.deadline) * 1_000;
   const res = await resilientFetch(
     params.url,
     {
@@ -39,7 +40,10 @@ export async function submitSpotOrder(params: SpotSubmitParams): Promise<SpotSub
       headers: { "Content-Type": "application/json" },
       body,
     },
-    { label: "spot-submit", retry: { maxRetries: 1 } }
+    {
+      label: "spot-submit",
+      retry: { maxRetries: 1, until: Math.min(Date.now() + SUBMISSION_RETRY_MS, deadline) },
+    }
   );
 
   if (res.ok) {

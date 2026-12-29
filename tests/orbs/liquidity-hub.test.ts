@@ -250,4 +250,26 @@ describe("orbs/liquidity-hub", () => {
     expect(baseQuote.exchange).toBe("mock");
     expect(polygonQuote.exchange).toBe("mock");
   });
+
+  it("sends a swap again only for a moment", async () => {
+    const { submitSwap } = await import("../../src/orbs/liquidity-hub.js");
+    vi.useFakeTimers();
+    try {
+      const submit = async (seconds: number) => {
+        const headers = { "Retry-After": String(seconds) };
+        const fetch = vi.fn(async () => Response.json({ error: "busy" }, { status: 503, headers }));
+        vi.stubGlobal("fetch", fetch);
+        const quote = { sessionId: "1" } as Parameters<typeof submitSwap>[0]["quote"];
+        const submission = submitSwap({ chainId: 8453, quote, signature: "0x" });
+        const [result] = await Promise.all([submission, vi.runAllTimersAsync()]);
+        expect(result).toMatchObject({ status: "failed", error: "busy" });
+        return fetch.mock.calls.length;
+      };
+      expect(await submit(1)).toBe(3);
+      expect(await submit(11)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });

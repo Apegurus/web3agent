@@ -49,6 +49,8 @@ interface Question {
   method: string;
   /** Whether it is about a block that the node doesn't know yet. */
   isTooNew: boolean;
+  /** Whether it is about the transactions that wait for a block. */
+  isPending: boolean;
   at: number;
 }
 
@@ -106,7 +108,7 @@ function createChain(rules: Rules, chainId = 8453) {
   function send(transaction: Hex): Answer {
     const { to, data = "0x", nonce = 0 } = parseTransaction(transaction);
     if (rules.replaces && sent.length === nonce + 1 && sent[nonce].minedAt > Date.now()) sent.pop();
-    if (nonce !== sent.length) return failWith(`nonce ${nonce} instead of ${sent.length}`);
+    if (nonce !== sent.length) return failWith(`nonce too ${nonce < sent.length ? "low" : "high"}`);
     expect(isAddressEqual(to ?? zeroAddress, TOKEN)).toBe(true);
     const { args } = decodeFunctionData({ abi: erc20Abi, data });
     const [spender, amount] = args as [Hex, bigint];
@@ -126,14 +128,12 @@ function createChain(rules: Rules, chainId = 8453) {
   servers.set(`${chainId}.test`, async (method, params) => {
     const newestBlock = Math.floor((Date.now() - lag) / SECOND);
     let block = newestBlock;
-    if (
-      method === "eth_call" ||
-      (method === "eth_getTransactionCount" && params[1] !== "pending")
-    ) {
+    const isPending = method === "eth_getTransactionCount" && params[1] === "pending";
+    if (method === "eth_call" || (method === "eth_getTransactionCount" && !isPending)) {
       // Without a number, the node that answers can be the last one to know anything
       block = Number(params[1]) || 0;
     }
-    const question = { method, isTooNew: block > newestBlock, at: Date.now() };
+    const question = { method, isTooNew: block > newestBlock, isPending, at: Date.now() };
     questions.push(question);
     const interference = await rules.interfere?.(question);
     if (interference) return interference;
@@ -323,19 +323,37 @@ describe("an allowance that something else changes", () => {
     expect(questions.at(-1)?.at).toBeLessThan(end);
   });
 
-  it("stays as it is when the server only says so after that time", async () => {
+  it.each<[string, (question: Question) => boolean]>([
+    ["the block", ({ method }) => method === "eth_blockNumber"],
+    ["the allowance", ({ method }) => method === "eth_call"],
+    ["what still waits for a block", ({ isPending }) => isPending],
+  ])("stays as it is when the server says %s only after that time", async (_case, isMeant) => {
     const start = Date.now();
-    const { approvals, addTransaction } = createChain({
+    const { approvals, questions, addTransaction } = createChain({
       allowance: 400n,
-      interfere: async ({ at }) => {
-        const isSlow = at - start > 3.4 * MINUTE;
-        if (isSlow) await new Promise((resolve) => setTimeout(resolve, 5 * SECOND));
+      interfere: async (question) => {
+        const isSlow = question.at - start > 3.4 * MINUTE && isMeant(question);
+        if (isSlow) await new Promise((resolve) => setTimeout(resolve, 8 * SECOND));
         return undefined;
       },
     });
     addTransaction(0n, 3.4 * MINUTE);
     await expect(withoutWaiting(swap, 4 * MINUTE)).rejects.toThrow("waiting for a block");
     expect(approvals).toEqual([]);
+    expect(questions.at(-1)?.at).toBeLessThan(start + 3.5 * MINUTE);
+  });
+
+  it("stays as it is when the server breaks down before that time is over", async () => {
+    const start = Date.now();
+    const { approvals, questions, addTransaction } = createChain({
+      allowance: 400n,
+      interfere: async ({ at }) =>
+        at - start > 3.4 * MINUTE ? failWith("no database", -32_603) : undefined,
+    });
+    addTransaction(0n, 3.4 * MINUTE);
+    await expect(withoutWaiting(swap, 4 * MINUTE)).rejects.toThrow("no database");
+    expect(approvals).toEqual([]);
+    expect(questions.at(-1)?.at).toBeLessThan(start + 3.5 * MINUTE);
   });
 
   it.each([
@@ -393,7 +411,7 @@ describe("an allowance that something else changes", () => {
         return undefined;
       },
     });
-    await expect(withoutWaiting(swap)).rejects.toThrow("nonce 0 instead of 1");
+    await expect(withoutWaiting(swap)).rejects.toThrow("nonce too low");
     expect(chain.getAllowance()).toBe(0n);
   });
 

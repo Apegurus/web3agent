@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { querySpotOrders, submitSpotOrder } from "../../src/orbs/spot-client.js";
 import { getSpotApiUrl } from "../../src/orbs/spot-config.js";
+import { resetCircuitBreakers } from "../../src/utils/resilient-fetch.js";
 
 const SPOT_API = getSpotApiUrl();
 
@@ -66,6 +67,51 @@ describe("submitSpotOrder", () => {
     expect(result.ok).toBe(false);
     expect(result.status).toBe(400);
     expect(result.response).toBe("Bad Request");
+  });
+
+  describe("when the server can't take the order", () => {
+    /** Sends an order with this many seconds left, and lets as much time pass as it takes. */
+    async function submit(secondsLeft: number, answer: () => Promise<Response>) {
+      vi.useFakeTimers();
+      resetCircuitBreakers();
+      const fetch = vi.fn(answer);
+      vi.stubGlobal("fetch", fetch);
+      const start = Date.now();
+      const order = { deadline: String(Math.floor(start / 1_000) + secondsLeft) };
+      const submission = submitSpotOrder({
+        url: `${SPOT_API}/orders/new`,
+        order,
+        signature: { r: "0x", s: "0x", v: "27" },
+      });
+      const [result] = await Promise.allSettled([submission, vi.runAllTimersAsync()]);
+      return { result, tries: fetch.mock.calls.length };
+    }
+    const refuse = (seconds: number) => async () =>
+      new Response("busy", { status: 503, headers: { "Retry-After": String(seconds) } });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["sends it once more after a short break", 3_600, 5, 2],
+      ["doesn't send it after its deadline", 4, 5, 1],
+      ["doesn't send it later than anybody expects", 3_600, 11, 1],
+    ])("%s", async (_case, secondsLeft, seconds, tries) => {
+      const submitted = await submit(secondsLeft, refuse(seconds));
+      expect(submitted).toMatchObject({
+        tries,
+        result: { status: "fulfilled", value: { ok: false, status: 503, response: "busy" } },
+      });
+    });
+
+    it("doesn't send it again when the first try took too long", async () => {
+      const submitted = await submit(3_600, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5 * 60_000));
+        throw new TypeError("fetch failed");
+      });
+      expect(submitted).toMatchObject({ tries: 1, result: { status: "rejected" } });
+    });
   });
 });
 
