@@ -3,8 +3,8 @@ import { join } from "node:path";
 import * as liquidityHubSdk from "@orbs-network/liquidity-hub-sdk";
 import { describe, expect, it } from "vitest";
 
-// @orbs-network/liquidity-hub-sdk 1.1.0 replaced `constructSDK` with `createClient`
-// in a minor release, so a caret range crashes fresh installs at import time.
+// @orbs-network/liquidity-hub-sdk 1.1.1 replaced `constructSDK` with `createClient`
+// in a patch release, so a caret range crashes fresh installs at import time.
 // Keep the range on 1.0.x until src/orbs/liquidity-hub.ts is migrated.
 describe("@orbs-network/liquidity-hub-sdk dependency range", () => {
   const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf-8")) as {
