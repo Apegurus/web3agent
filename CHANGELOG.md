@@ -62,9 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
 - An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
-- A write that a busy server or a sleeping computer holds up stops after ten minutes. Before, it could still go out hours later, even if it had been sent again in the meantime.
+- The wallet signs nothing more for a write ten minutes after its last check, except to restore an Orbs allowance that it had set to zero. Before, a write that a busy server or a sleeping computer held up could still go out hours later, even if it had been sent again in the meantime.
 - The server keeps running when LI.FI can't be reached. Before, the first LI.FI call returned an error and then the server stopped.
-- Chain IDs that viem defines more than once use the right network. Before, 999 was Zora's old test network instead of HyperEVM, and Base used the RPC server for preconfirmed blocks. `getChain` no longer finds the replaced names, such as Klaytn (now Kaia), Omni (now Nomina), or Hardhat (now Anvil).
+- Chain IDs that viem defines more than once use the right network. Before, 999 was Zora's old test network instead of HyperEVM, and Base used the RPC server for preconfirmed blocks. `findChainByName` no longer finds the replaced names, such as Klaytn (now Kaia), Omni (now Nomina), or Hardhat (now Anvil).
 - `resumeOperation` reports `TRANSACTION_PENDING` for a transaction that isn't confirmed yet. Before, it reported `INVALID_PARAMS`, as for a wrong transaction.
 - `simulateTransaction` and `transaction_simulate` work when the server refuses traces, as on Base. Before, they returned an error.
 - Simulations always show the coins that the transaction itself sends. They count coins that a contract wallet receives only once, and leave out calls that failed.
