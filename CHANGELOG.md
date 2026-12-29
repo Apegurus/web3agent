@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0] - Unreleased
 
+Includes the changes of 0.6.3, which was never published to npm. The most important one: new installations start again.
+
 ### Added
 
 - Added verified Robinhood Chain support for Uniswap v4 reads, calculations, simulation, and staged lifecycle operations through both MCP tools and the root SDK.
@@ -30,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Classified the fully bundled Uniswap v4 SDK closure as build-only dependencies so clean npm consumers no longer install the Uniswap and Hardhat package trees.
 - **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
 - The spending limits check every write, when it is queued and again when it is confirmed. Before, they missed exchange withdrawals and transfers.
-- A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because of the known issues in 0.6.3, you can turn them on again.
+- A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because they refused most writes, you can turn them on again.
 - Token approvals count as spent, and so do coins that a contract call sends along. Orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
 - Swaps, bridges, and orders that web3agent sends itself approve only the amount they need. Before, Orbs swaps and orders and LI.FI bridges approved an unlimited amount. Those approvals stay until you revoke them, for example with `evm_approve_token_spending` and the amount 0.
 - An Orbs swap or order that needs an approval first waits until the wallet's earlier transactions are in a block, so that it can't undo a revocation. After three and a half minutes it returns an error, and so does an order that ran out in the meantime.
@@ -58,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made final Uniswap v4 scope evidence reproducible from a clean checkout and retained local artifact auditing under `qa:uniswap-v4:evidence:artifacts`.
 - Restored live Base swap quotes by replacing the rejected default Orbs partner with the accepted `quickswap` integration.
 - `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost. The other CCXT tools also send them correctly when arguments are left out.
-- An exchange withdrawal keeps its network and memo. In installations since October 2026 they could get lost without an error, because `ccxt` expects them in another place since version 4.5.87. New installations now get exactly the `ccxt` version that web3agent is tested with.
+- An exchange withdrawal keeps its network and memo. With `ccxt` 4.5.87 or newer (October 2026) they could get lost without an error, because it expects them in another place. New installations now get exactly the `ccxt` version that web3agent is tested with.
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
 - An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
