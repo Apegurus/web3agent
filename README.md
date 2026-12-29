@@ -429,7 +429,9 @@ Transaction actions are only considered complete once you return a confirmed res
 { type: "transaction", txHash: "0x...", status: "confirmed" }
 ```
 
-`resumeOperation()` independently verifies the receipt before advancing.
+`resumeOperation()` independently verifies the receipt before advancing. When the transaction isn't
+confirmed yet, it throws a `Web3AgentError` with the code `TRANSACTION_PENDING`. Call it again later
+with the same result, and don't send the transaction again.
 
 Prepared integrations are `orbs` (`swap`, `order`), `lifi` (`bridge` and Robinhood
 same-chain fallback), `zeroex` (Robinhood `swap`), and `uniswap-v4`

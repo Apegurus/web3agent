@@ -20,7 +20,7 @@
    - Merges newly supplied results with progress already stored inside `resumeState.state.actionResults`
    - Either returns the next pending action set or a completed result
    - Treats transaction results as complete only when the caller submits `{ type: "transaction", txHash, status: "confirmed" }`
-   - Verifies the referenced transaction receipt before advancing
+   - Verifies the referenced transaction receipt before advancing, and throws `TRANSACTION_PENDING` when the transaction isn't confirmed yet
 
 ## Why This Exists
 
