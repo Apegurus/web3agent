@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { expect, inject } from "vitest";
 
 /** These run pnpm or npm, which keep their caches in the home folder, and share one build. */
-const RUNS_PACKAGE_MANAGER = /\/tests\/(e2e\/|uniswap-v4\/sdk-bundling-boundary)/;
+const RUNS_PACKAGE_MANAGER =
+  /\/tests\/(e2e\/(?!browser-|cli-)|uniswap-v4\/sdk-(adapter-bundling|bundling-boundary|vectors-freshness))/;
 
 // A test must not change the wallet, the waiting writes, or the spending record of whoever runs it.
 if (!RUNS_PACKAGE_MANAGER.test(expect.getState().testPath ?? "")) {
