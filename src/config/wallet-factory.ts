@@ -42,21 +42,33 @@ function hidePieces(text: string, pieces: Set<string>): string {
   return result + text.slice(hiddenUntil);
 }
 
-/** Takes keys out of an error, its causes, and the answer of the server that they contain. */
-function hideKeys(error: unknown, pieces: Set<string>, seen = new Set<unknown>()): void {
-  if (typeof error !== "object" || error === null || seen.has(error)) return;
-  seen.add(error);
-  let fields = Object.keys(error);
-  if (error instanceof Error) {
-    fields = ["message", "stack", "shortMessage", "details", "data", "cause"];
-    // They can repeat the address too, and only viem needed them
-    Reflect.deleteProperty(error, "headers");
+/**
+ * Takes keys out of everything in an error: its texts, its causes, and what the server sent. Errors
+ * are changed, because callers check their class. The rest is copied, because the question to the
+ * server is part of the error too, and callers still use it.
+ */
+function hideKeys(
+  value: unknown,
+  pieces: Set<string>,
+  seen = new Map<unknown, unknown>()
+): unknown {
+  if (typeof value === "string" || typeof value === "number") {
+    const text = hidePieces(String(value), pieces);
+    return text === String(value) ? value : text;
   }
-  for (const field of fields) {
-    const value: unknown = Reflect.get(error, field);
-    if (typeof value === "string") Reflect.set(error, field, hidePieces(value, pieces));
-    else hideKeys(value, pieces, seen);
+  if (typeof value !== "object" || value === null) return value;
+  if (seen.has(value)) return seen.get(value);
+
+  const isError = value instanceof Error;
+  const result = isError ? value : Array.isArray(value) ? [] : {};
+  seen.set(value, result);
+  // Only viem needed them, and their copy would be empty
+  if (isError) Reflect.deleteProperty(value, "headers");
+  for (const name of Object.getOwnPropertyNames(value)) {
+    const content = hideKeys(Reflect.get(value, name), pieces, seen);
+    Reflect.set(result, isError ? name : hidePieces(name, pieces), content);
   }
+  return result;
 }
 
 /**
@@ -72,13 +84,11 @@ function connectTo(address: string): HttpTransport {
 
   const url = new URL(address);
   const login = Buffer.from(`${decode(url.username)}:${decode(url.password)}`).toString("base64");
-  const path = `${url.pathname}${url.search}`;
-  const texts = [login, url.username, url.password, path, path.replaceAll("+", " ")];
-  // The server can repeat the address as it is, or decoded
-  const pieces = getPieces([
-    ...texts,
-    ...texts.map((text) => text.replace(/(%[\da-f]{2})+/gi, decode)),
-  ]);
+  // The server can repeat the address as it is, with a plus as a space, or decoded
+  const texts = [login, url.username, url.password, `${url.pathname}${url.search}`];
+  texts.push(...texts.map((text) => text.replaceAll("+", " ")));
+  texts.push(...texts.map((text) => text.replace(/(%[\da-f]{2})+/gi, decode)));
+  const pieces = getPieces(texts);
   const hasLogin = Boolean(url.username || url.password);
   url.username = "";
   url.password = "";

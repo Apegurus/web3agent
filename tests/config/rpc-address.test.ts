@@ -62,24 +62,55 @@ describe("the address of a private server", () => {
 
   it.each<[string, (text: string) => Response]>([
     ["page", (text) => new Response(text, { status: 404, headers: { "Content-Location": text } })],
-    ["error", (text) => Response.json({ error: { code: -32611, message: text, data: { text } } })],
+    ["error", (text) => Response.json({ error: { code: -32611, message: text } })],
   ])("stays out of a server's %s that repeats it", async (_case, answer) => {
     const repeated = {
       part: `v2/${KEY}`,
       cutOff: KEY.slice(0, 9),
       withSeparators: "x/y=z+w%2F1",
-      decoded: "x/y=z w/1",
-      login: btoa(`user:${KEY}`),
+      decoded: "x/y=z+w/1",
+      withSpaces: "x/y=z w/1",
+      user: "made+up+user",
+      userWithSpaces: "made up user",
+      password: "made+up%2Fpass",
+      passwordWithSpaces: "made up/pass",
+      login: btoa("made+up+user:made+up/pass"),
     };
     const texts = Object.values(repeated);
     fetchMock.mockImplementation(async () => answer(`No v2 for ${texts.join(", ")}.`));
-    const address = `https://user:${KEY}@rpc.example/v2/${KEY}?token=x/y=z+w%2F1`;
+    const address = `https://made+up+user:made+up%2Fpass@rpc.example/v2/${KEY}?token=x/y=z+w%2F1`;
     const error = await askServer(address).catch((e: unknown) => e);
     expect(error).toMatchObject({
-      details: expect.stringContaining("No v2 for ***, ***, ***, ***, ***."),
+      details: expect.stringContaining(`No v2 for ${texts.map(() => "***").join(", ")}.`),
     });
+    expect(error).not.toHaveProperty("headers");
     const everything = inspect(error, { depth: 9 });
     for (const text of texts) expect(everything).not.toContain(text);
+  });
+
+  it("stays out of everything that a server sends with its error", async () => {
+    const error = {
+      [KEY]: KEY,
+      list: [KEY, { [KEY]: 1 }],
+      number: 1234567890,
+      short: "v2",
+      no: null,
+    };
+    const answer = { code: KEY, message: "no", data: error, ...error };
+    fetchMock.mockImplementation(async () => Response.json({ error: answer }));
+    const result = await askServer(`https://rpc.example/v2/${KEY}/1234567890`).catch((e) => e);
+
+    const hidden = {
+      "***": "***",
+      list: ["***", { "***": 1 }],
+      number: "***",
+      short: "v2",
+      no: null,
+    };
+    expect(result.walk()).toMatchObject({ code: "***", message: "no", data: hidden, ...hidden });
+    const everything = inspect(result, { depth: 9 });
+    expect(everything).not.toContain(KEY);
+    expect(everything).not.toContain("1234567890");
   });
 
   it.each([
