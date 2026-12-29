@@ -95,21 +95,23 @@ describe("Uniswap v4 confirmed transaction verification", () => {
   // The servers behind one address are not always equally far
   it("Given a server that is behind When asked again for the transaction or its receipt Then it is pending", async () => {
     const { action, canonical } = canonicalCollect();
-    client.getTransaction
-      .mockResolvedValueOnce({
-        from: ACCOUNT,
-        input: action.data,
-        to: POSITION_MANAGER,
-        value: 0n,
-      })
-      .mockRejectedValueOnce(new TransactionNotFoundError({ hash: TX_HASH }));
-    await expect(
+    const transaction = { from: ACCOUNT, input: action.data, to: POSITION_MANAGER, value: 0n };
+    const pending = { code: "TRANSACTION_PENDING" };
+    const verify = () =>
       verifyTransaction(canonical, "uniswap-v4:collect:0", {
         status: "confirmed",
         txHash: TX_HASH,
         type: "transaction",
-      })
-    ).rejects.toMatchObject({ code: "TRANSACTION_PENDING" });
+      });
+
+    client.getTransaction
+      .mockResolvedValueOnce(transaction)
+      .mockRejectedValueOnce(new TransactionNotFoundError({ hash: TX_HASH }));
+    await expect(verify()).rejects.toMatchObject(pending);
+    client.getTransaction
+      .mockResolvedValueOnce(transaction)
+      .mockResolvedValueOnce({ ...transaction, blockHash: null });
+    await expect(verify()).rejects.toMatchObject(pending);
 
     client.getTransactionReceipt.mockRejectedValueOnce(
       new TransactionReceiptNotFoundError({ hash: TX_HASH })
@@ -122,6 +124,6 @@ describe("Uniswap v4 confirmed transaction verification", () => {
         },
         nextActionIndex: 1,
       })
-    ).rejects.toMatchObject({ code: "TRANSACTION_PENDING" });
+    ).rejects.toMatchObject(pending);
   });
 });

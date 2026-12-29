@@ -1,5 +1,7 @@
 import {
   type Hex,
+  type PublicClient,
+  type Transaction,
   TransactionNotFoundError,
   type TransactionReceipt,
   TransactionReceiptNotFoundError,
@@ -13,6 +15,13 @@ function isUnconfirmed(error: unknown): boolean {
   return (
     error instanceof TransactionReceiptNotFoundError || error instanceof TransactionNotFoundError
   );
+}
+
+/** Reads a transaction from a block. A server that is behind can know it without its block. */
+export async function getMinedTransaction(client: PublicClient, hash: Hex): Promise<Transaction> {
+  const transaction = await client.getTransaction({ hash });
+  if (transaction.blockHash === null) throw new TransactionNotFoundError({ hash });
+  return transaction;
 }
 
 /** The error for a transaction that should be confirmed but couldn't be checked. */
@@ -60,7 +69,7 @@ export async function getConfirmedReceipt(
       });
     }
 
-    const transaction = await publicClient.getTransaction({ hash: result.txHash as Hex });
+    const transaction = await getMinedTransaction(publicClient, result.txHash as Hex);
     const expectedFrom = action.tx.from?.toLowerCase();
     const expectedData = action.tx.data?.toLowerCase();
     const expectedValue = BigInt(action.tx.value ?? "0");

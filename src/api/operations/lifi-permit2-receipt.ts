@@ -11,7 +11,7 @@ import {
   getPermit2Domain,
 } from "./lifi-facts.js";
 import { assertActionResultType } from "./shared.js";
-import { toVerificationError } from "./transaction-verification.js";
+import { getMinedTransaction, toVerificationError } from "./transaction-verification.js";
 
 export async function assertConfirmedLifiPermit2Transaction(
   actionResults: Record<string, OperationActionResult>,
@@ -30,7 +30,7 @@ export async function assertConfirmedLifiPermit2Transaction(
         message: `Action result ${finalAction.id} must reference a successful confirmed transaction`,
       });
     }
-    return await client.getTransaction({ hash });
+    return await getMinedTransaction(client, hash);
   };
   const transaction = await read().catch((error: unknown) => {
     throw toVerificationError(finalAction.id, hash, error);

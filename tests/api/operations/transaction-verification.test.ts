@@ -22,7 +22,14 @@ const action: PreparedTransactionAction = {
   type: "transaction",
 };
 const RECEIPT = { status: "0x1", from: FROM, to: TO, transactionHash: TX_HASH, logs: [] };
-const TRANSACTION = { from: FROM, to: TO, hash: TX_HASH, input: "0x", value: "0x0" };
+const TRANSACTION = {
+  blockHash: `0x${"34".repeat(32)}`,
+  from: FROM,
+  to: TO,
+  hash: TX_HASH,
+  input: "0x",
+  value: "0x0",
+};
 
 const result = { status: "confirmed", txHash: TX_HASH, type: "transaction" } as const;
 
@@ -74,6 +81,10 @@ describe.each([
   it.each([
     ["has no receipt yet", { receipt: null, transaction: TRANSACTION }],
     ["is not known to every node yet", { receipt: RECEIPT, transaction: null }],
+    [
+      "is not in a block for every node yet",
+      { receipt: RECEIPT, transaction: { ...TRANSACTION, blockHash: null } },
+    ],
   ])("says that a transaction is pending when it %s", async (_case, answers) => {
     answer(answers);
     await expect(check()).rejects.toMatchObject({
