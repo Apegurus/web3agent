@@ -26,6 +26,13 @@ describe("npm publishing workflow", () => {
     expect(packageJob).not.toContain("cache: 'pnpm'");
   });
 
+  it("Given a publication that waits for approval When the next merge arrives Then its run doesn't wait", () => {
+    expect(workflow).toContain(
+      "group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
+    );
+    expect(publishJob).toContain('if [ "$remote_sha" != "$GITHUB_SHA" ]');
+  });
+
   it("Given the publish job When requesting npm access Then OIDC is isolated to the exact tarball", () => {
     expect(publishStart).toBeGreaterThan(packageStart);
     expect(packageJob).not.toContain("id-token: write");

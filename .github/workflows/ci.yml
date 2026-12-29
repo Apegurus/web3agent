@@ -9,10 +9,12 @@ on:
 permissions:
   contents: read
 
-# Cancel in-flight runs on the same PR/branch when a new commit lands. Keeps
+# Cancel in-flight runs on the same PR when a new commit lands. Keeps
 # rapid-iteration PRs from queueing redundant minutes against the runner pool.
+# Runs on develop and main don't wait for each other: publishing can need an
+# approval that takes days, and a build that a newer merge replaced isn't published.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
