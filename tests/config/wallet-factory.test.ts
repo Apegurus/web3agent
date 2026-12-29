@@ -59,19 +59,9 @@ describe("wallet factory", () => {
     const client = createWalletClientForChain(account as never, 8453);
 
     expect(http).toHaveBeenCalledWith("https://rpc.base.local");
-    expect(createWalletClient).toHaveBeenCalledWith({
-      account,
-      chain,
-      transport: { transport: "http", url: "https://rpc.base.local" },
-    });
-    expect(client).toEqual({
-      kind: "wallet-client",
-      params: {
-        account,
-        chain,
-        transport: { transport: "http", url: "https://rpc.base.local" },
-      },
-    });
+    const params = { account, chain, transport: expect.any(Function) };
+    expect(createWalletClient).toHaveBeenCalledWith(params);
+    expect(client).toEqual({ kind: "wallet-client", params });
   });
 
   it("returns a wallet client for non-default chain using fallback transport", () => {
@@ -90,7 +80,7 @@ describe("wallet factory", () => {
     expect(createWalletClient).toHaveBeenCalledWith({
       account,
       chain,
-      transport: { transport: "http", url: undefined },
+      transport: expect.any(Function),
     });
   });
 
@@ -115,13 +105,15 @@ describe("wallet factory", () => {
     expect(createWalletClient).toHaveBeenNthCalledWith(1, {
       account: accounts[0],
       chain: { id: 8453, name: "chain-8453" },
-      transport: { transport: "http", url: "https://rpc.base.local" },
+      transport: expect.any(Function),
     });
     expect(createWalletClient).toHaveBeenNthCalledWith(2, {
       account: accounts[1],
       chain: { id: 42161, name: "chain-42161" },
-      transport: { transport: "http", url: undefined },
+      transport: expect.any(Function),
     });
+    expect(http).toHaveBeenNthCalledWith(1, "https://rpc.base.local");
+    expect(http).toHaveBeenNthCalledWith(2);
   });
 
   it("throws for unsupported chain IDs", () => {

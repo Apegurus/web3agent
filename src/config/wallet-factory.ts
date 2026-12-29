@@ -2,6 +2,7 @@ import type { Account, HttpTransport, WalletClient } from "viem";
 import { http, createWalletClient } from "viem";
 import { getChainById } from "../chains/registry.js";
 import type { RuntimeConfig } from "../types/config.js";
+import { withTransactionCount } from "../wallet/sent-transactions.js";
 import { getConfig } from "./env.js";
 
 const RELIABLE_FALLBACK_RPCS: Record<number, string> = {
@@ -29,5 +30,10 @@ export function createWalletClientForChain(
   if (!chain) {
     throw new Error(`Unsupported chain ID: ${chainId}`);
   }
-  return createWalletClient({ account, chain, transport: getTransportForChain(chainId, config) });
+  const transport = getTransportForChain(chainId, config);
+  return createWalletClient({
+    account,
+    chain,
+    transport: withTransactionCount(transport, chainId, account.address),
+  });
 }
