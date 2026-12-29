@@ -52,7 +52,10 @@ export const explorerTxHistorySchema = z.object({
 
 export const explorerTxDetailsSchema = explorerTransactionSchema.extend({
   input: z.string().optional().describe("Raw input data"),
-  decodedInput: z.record(z.unknown()).optional().describe("Decoded function call parameters"),
+  decodedInput: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Decoded function call parameters"),
   tokenTransfers: z
     .array(
       z.object({
@@ -110,7 +113,7 @@ export const explorerNftItemSchema = z.object({
   tokenId: z.string().describe("Token ID"),
   tokenType: z.enum(["ERC-721", "ERC-1155"]).describe("Token standard"),
   balance: z.string().optional().describe("Balance (for ERC-1155)"),
-  metadata: z.record(z.unknown()).optional().describe("Token metadata"),
+  metadata: z.record(z.string(), z.unknown()).optional().describe("Token metadata"),
 });
 
 export const explorerNftInventorySchema = z.object({
@@ -122,7 +125,7 @@ export const explorerNftInventorySchema = z.object({
 // --- Contracts ---
 export const explorerContractAbiSchema = z.object({
   contractAddress: z.string().describe("Contract address"),
-  abi: z.array(z.record(z.unknown())).describe("Contract ABI as JSON array"),
+  abi: z.array(z.record(z.string(), z.unknown())).describe("Contract ABI as JSON array"),
   name: z.string().optional().describe("Contract name"),
   compiler: z.string().optional().describe("Compiler version"),
   isProxy: z.boolean().optional().describe("Whether the contract is a proxy"),
@@ -192,7 +195,7 @@ export const explorerTokenInfoSchema = z.object({
   website: z.string().optional().describe("Project website URL"),
   description: z.string().optional().describe("Token description"),
   socialProfiles: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe("Social media links (twitter, discord, telegram, github, etc.)"),
 });

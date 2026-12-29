@@ -69,9 +69,8 @@ describe("operation MCP tools", () => {
     const { Web3AgentError } = await import("../../src/api/errors.js");
     operationMocks.resumeOperation.mockRejectedValue(
       new Web3AgentError({
-        code: "GOAT_TOOL_ERROR",
+        code: "RESUME_STATE_TAMPERED",
         message: "resume failed",
-        details: { toolName: "swap_on_balancer" },
       })
     );
 
@@ -82,19 +81,14 @@ describe("operation MCP tools", () => {
     const result = await definition?.handler({
       resumeState: {
         version: 1,
-        integration: "goat",
-        kind: "tool",
-        state: {
-          toolName: "swap_on_balancer",
-          chainId: 8453,
-          account: "0x1234567890123456789012345678901234567890",
-          params: {},
-        },
+        integration: "orbs",
+        kind: "swap",
+        state: { chainId: 8453 },
       },
     });
 
     expect(result?.isError).toBe(true);
     const payload = JSON.parse(String(result?.content[0]?.text));
-    expect(payload.error).toBe("GOAT_TOOL_ERROR");
+    expect(payload.error).toBe("RESUME_STATE_TAMPERED");
   });
 });

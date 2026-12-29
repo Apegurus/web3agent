@@ -1,8 +1,8 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { getConfig } from "../../config/env.js";
 import { getRemainingBudget } from "../../policy/budget.js";
 import { resolvePolicy } from "../../policy/config.js";
 import { getRecentRecords, getSpendWindow } from "../../policy/spend-tracker.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import type { ToolDefinition } from "../register.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import { policyGetSchema } from "./schemas.js";

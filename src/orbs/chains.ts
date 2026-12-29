@@ -14,6 +14,11 @@ export const LIQUIDITY_HUB_CHAINS = [
   42161, // Arbitrum
 ] as const;
 
+/** Chains where Orbs swaps (Liquidity Hub) or Orbs orders (Spot) work. */
+export const ORBS_CHAIN_IDS: readonly number[] = [
+  ...new Set<number>([...LIQUIDITY_HUB_CHAINS, ...getSupportedSpotChainIds()]),
+];
+
 const TWAP_CHAIN_IDS = new Set(Object.values(Configs).map((c) => c.chainId));
 
 export function isLiquidityHubSupported(chainId: number): boolean {

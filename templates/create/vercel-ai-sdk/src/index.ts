@@ -1,6 +1,6 @@
 import * as readline from "node:readline/promises";
-import { streamText } from "ai";
-import type { CoreMessage } from "ai";
+import { isStepCount, streamText } from "ai";
+import type { ModelMessage } from "ai";
 import { loadConfig } from "./config.js";
 import { loadWeb3Tools } from "./tools.js";
 
@@ -11,7 +11,7 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
-const messages: CoreMessage[] = [];
+const messages: ModelMessage[] = [];
 const systemPrompt = `You are a web3 assistant with access to runtime-discovered web3agent tools.
 Never invent IDs or transaction hashes. If a write returns a pending confirmation ID,
 use that exact ID with transaction_confirm.`;
@@ -31,10 +31,10 @@ try {
     messages.push({ role: "user", content: input });
     const result = streamText({
       model: config.model,
-      system: systemPrompt,
+      instructions: systemPrompt,
       messages,
       tools,
-      maxSteps: 8,
+      stopWhen: isStepCount(8),
     });
 
     let output = "";

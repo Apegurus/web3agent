@@ -7,9 +7,10 @@
 1. `prepareOperation(...)`
    - Returns the next wallet actions plus opaque `resumeState`
    - Supported integrations today:
-     - `orbs` (`swap`, `order`)
-     - `lifi` (`bridge`)
-     - `goat` (`tool`)
+      - `orbs` (`swap`, `order`)
+      - `lifi` (`bridge`, Robinhood same-chain `swap` fallback)
+      - `zeroex` (Robinhood `swap`)
+      - `uniswap-v4` (`mint`, `increase`, `decrease`, `collect`, `burn`)
 2. The surrounding app performs the wallet work externally
    - Send transactions
    - Sign typed data
@@ -19,13 +20,13 @@
    - Merges newly supplied results with progress already stored inside `resumeState.state.actionResults`
    - Either returns the next pending action set or a completed result
    - Treats transaction results as complete only when the caller submits `{ type: "transaction", txHash, status: "confirmed" }`
-   - Verifies the referenced transaction receipt before advancing
+   - Verifies the referenced transaction receipt before advancing, and throws `TRANSACTION_PENDING` when the transaction isn't confirmed yet
 
 ## Why This Exists
 
 - Browser-wallet consumers do not have a server-side private key
 - MCP hosts can prepare and resume, but generic MCP hosts cannot open wallet popups on their own
-- GOAT, Orbs, and LI.FI can all fit behind the same action model:
+- Orbs, LI.FI, 0x, and Uniswap v4 all fit behind the same action model:
   - `transaction`
   - `signTypedData`
   - `signMessage`
@@ -43,6 +44,26 @@ The protocol-specific helpers remain available:
 - `submitSignedOrder`
 
 They are now thin wrappers over the generic prepared-operation engine.
+
+## Resume-State Integrity and Upgrades
+
+Orbs swaps/orders, LI.FI bridge/same-chain operations, and 0x swaps authenticate their immutable resume envelope,
+including its integration and kind, before returning another wallet action. Configure
+`WEB3AGENT_RESUME_STATE_SECRETS` as a comma-separated key ring whose entries are each at least 32
+characters. The first entry signs new states and later entries verify states created before rotation.
+Every replica or ephemeral runtime that can prepare or resume the same operation must use the same
+ring.
+
+On macOS and Linux, when that variable is unset, a host-local 32-byte key is created at
+`~/.web3agent/resume-state.key` with owner-only permissions. That fallback survives restarts on one
+durable host, but it is not portable across containers, replicas, or replaced home directories.
+Windows cannot enforce the required POSIX ownership and permission checks, so it fails closed unless
+`WEB3AGENT_RESUME_STATE_SECRETS` is configured explicitly.
+
+Resume states emitted before integrity tags were introduced cannot resume through the hardened
+Orbs, LI.FI, or 0x paths. After upgrading, prepare those in-flight operations again rather than
+copying an unsigned state forward. Uniswap v4 retains its existing canonical replay and
+receipt-verification boundaries; it does not use this HMAC envelope.
 
 ## MCP Surface
 
@@ -62,8 +83,6 @@ The older Orbs / LI.FI browser-wallet MCP tools remain available as compatibilit
   - Shared chain lookup, config-aware transport resolution, and public-client helpers
 - `src/operations/validation.ts`
   - Shared chain/address/hex validation and error preservation helpers
-- `src/operations/goat-wallet.ts`
-  - Prepared-action wallet implementation used to replay GOAT tools
 - `src/api/operations.ts`
   - Thin generic prepare/resume dispatcher
 - `src/api/operations/orbs.ts`
@@ -77,6 +96,23 @@ The older Orbs / LI.FI browser-wallet MCP tools remain available as compatibilit
 
 ## Notes
 
+### Stateless Uniswap v4 resume boundary
+
+Uniswap v4 external-wallet resumes treat all transaction facts in `resumeState` as untrusted.
+Each resume replans from the supplied operation and its pinned source block; a persisted plan is
+only checked for equality with that fresh canonical plan. Signature results return the immediately
+derived Permit2 or PositionManager transaction once, but store neither the signature nor derived
+transaction facts. A later transaction hash is accepted only after the actual chain transaction is
+decoded: Permit2 batches and signer recovery must exactly match the canonical typed data; delegated
+NFT calls must be an exact two-call `multicall(permit, canonical-final-call)` with the recovered NFT
+owner signature. Normal approvals and final calls are byte-compared with canonical calldata.
+
+Without a server-signed opaque state token, a stateless service cannot authenticate that the supplied
+operation is the original operation it prepared. It instead guarantees that every requested or
+executed action is canonical for the operation currently supplied and is wallet-signed where
+authorization requires a signature. Applications requiring original-intent continuity must add an
+authenticated state token outside this protocol.
+
 - `simulateTransaction()` uses the same chain-access layer as prepared operations
 - Trace support is cached with a TTL and can fall back cleanly when `debug_traceCall` is unavailable or unusable
 - Simulation failures are exception-based
@@ -84,14 +120,12 @@ The older Orbs / LI.FI browser-wallet MCP tools remain available as compatibilit
   - invalid params, reverts, and RPC failures throw `Web3AgentError`
 - Prepared operations are staged
   - `prepareOperation()` returns only the next required wallet actions, not always the full end-to-end sequence
-  - LI.FI and GOAT can require multiple resume rounds before the final transaction is available
+  - LI.FI can require multiple resume rounds before the final transaction is available
 - `prepareBridgeIntent()` is the Orbzy-friendly compatibility path
   - `steps` and `actions` are both transaction-only, including any required approval transactions before the bridge call
   - use `prepareOperation()` with `integration: "lifi"` when you need the staged external-wallet flow with typed-data signing
 - Resume callers only need to send newly completed actions each round
   - previously completed action results are persisted in the opaque resume state
-- Prepared GOAT flows are address-based in this revision
-  - ticker-based token lookup is intentionally unsupported in prepared GOAT mode
 - Permit2 approvals are intentional and broad
   - browser-wallet integrators should surface this approval tradeoff in their own UI
 - ACP and ACP Virtuals remain direct-execution tools in this revision
@@ -104,4 +138,12 @@ The older Orbs / LI.FI browser-wallet MCP tools remain available as compatibilit
   - `BROWSER_WALLET_E2E_TO_TOKEN`
   - `BROWSER_WALLET_E2E_IN_AMOUNT`
   - `BROWSER_WALLET_E2E_SIGNATURE`
-- Runtime wallet persistence, confirmation queues, and CLI startup behavior are unchanged
+- Runtime wallet persistence and CLI startup behavior are unchanged; Orbs/LI.FI/0x resume authentication
+  adds the key-management behavior described above
+
+### Uniswap v4 lifecycle prerequisites and scope
+
+- Prepare the selected `mint`, `increase`, `decrease`, `collect`, or `burn` operation, simulate it at its pinned source block, then present the next action to the user. Simulation is a preflight prerequisite, not execution authority: the caller must still obtain a fresh wallet signature or transaction confirmation.
+- `collect` means collect all currently owed fees for the position under the canonical/pinned plan. It does not support an arbitrary partial amount and does not calculate realized P&L, tax lots, accounting entries, or a liquidity-management strategy.
+- Event reads are deliberately bounded. A caller supplies a finite scope and follows the returned cursor; web3agent does not offer an unbounded historical event stream.
+- A stateless `resumeOperation()` has no authenticated memory of an original user intent. It canonicalizes the operation presented on the current call and verifies submitted facts; applications that require continuity across tabs, restarts, or interrupted signing must bind the operation to their own authenticated state token.

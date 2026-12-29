@@ -1,6 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { type Hex, createPublicClient } from "viem";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { getConfig } from "../../config/env.js";
 import { getTransportForChain } from "../../config/wallet-factory.js";
 import {
@@ -10,8 +9,10 @@ import {
   reputationRegistryAbi,
 } from "../../erc8004/contract.js";
 import { buildRegistrationJson, validateRegistrationJson } from "../../erc8004/registration.js";
+import { NO_SPEND } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { resilientFetch } from "../../utils/resilient-fetch.js";
 import { isCallToolResult } from "../../utils/tool-results.js";
 import { validateAddress, validateInput } from "../../utils/validation.js";
@@ -117,8 +118,9 @@ async function erc8004RegisterAgent(params: Record<string, unknown>): Promise<Ca
   return executeWrite({
     toolName: "erc8004_register_agent",
     description: `Register agent "${v.data.name}" on ERC-8004 Identity Registry (chain ${chainId})`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeRegisterAgent,
+    spend: NO_SPEND,
   });
 }
 
@@ -303,8 +305,9 @@ async function erc8004UpdateAgent(params: Record<string, unknown>): Promise<Call
   return executeWrite({
     toolName: "erc8004_update_agent",
     description: `Update ERC-8004 agent #${v.data.agentId} (chain ${chainId})`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeUpdateAgent,
+    spend: NO_SPEND,
   });
 }
 
@@ -441,8 +444,9 @@ async function erc8004SubmitFeedback(params: Record<string, unknown>): Promise<C
   return executeWrite({
     toolName: "erc8004_submit_feedback",
     description: `Submit feedback for agent #${v.data.agentId} on chain ${chainId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeSubmitFeedback,
+    spend: NO_SPEND,
   });
 }
 

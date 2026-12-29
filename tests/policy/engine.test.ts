@@ -1,298 +1,138 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { evaluatePolicy } from "../../src/policy/engine.js";
-import { recordSpend, resetSpendRecords } from "../../src/policy/spend-tracker.js";
-import { DEFAULT_TREASURY_POLICY } from "../../src/policy/types.js";
-import type { TreasuryPolicy } from "../../src/policy/types.js";
+import { type PolicyEvaluationRequest, evaluatePolicy } from "../../src/policy/engine.js";
+import {
+  commitReservation,
+  reserveSpend,
+  resetSpendRecords,
+} from "../../src/policy/spend-tracker.js";
+import { DEFAULT_TREASURY_POLICY, type TreasuryPolicy } from "../../src/policy/types.js";
+
+/** Decides on a $50 token transfer without approval, unless the test changes that. */
+function decide(
+  request: Partial<PolicyEvaluationRequest> = {},
+  limits: Partial<TreasuryPolicy> = {}
+) {
+  const { usd = 50 } = request;
+  return evaluatePolicy(
+    { ...DEFAULT_TREASURY_POLICY, ...limits },
+    {
+      toolName: "evm_transfer_erc20",
+      usd,
+      knownUsd: usd ?? 0,
+      nativeUsd: 0,
+      walletBalanceUsd: null,
+      approval: false,
+      ...request,
+    }
+  );
+}
+
+function spendEarlier(usd: number) {
+  commitReservation(reserveSpend("evm_transfer_erc20", usd));
+}
 
 beforeEach(() => {
   resetSpendRecords();
 });
 
-const disabledPolicy: TreasuryPolicy = { ...DEFAULT_TREASURY_POLICY, enabled: false };
-
-describe("evaluatePolicy — policy disabled", () => {
-  it("allows any tool when policy is disabled", () => {
-    const decision = evaluatePolicy(disabledPolicy, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 99999,
+describe("evaluatePolicy", () => {
+  it("allows a write within the limits and reports what it checked", () => {
+    expect(decide()).toEqual({
+      action: "allow",
+      reasonCode: "ALLOWED",
+      message: "Within the spending limits",
+      toolName: "evm_transfer_erc20",
+      currentSpend: { hourlyUsd: 0, dailyUsd: 0, hourlyCount: 0, dailyCount: 0 },
+      appliedPolicy: DEFAULT_TREASURY_POLICY,
     });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("POLICY_DISABLED");
   });
 
-  it("includes currentSpend and appliedPolicy in decision", () => {
-    const decision = evaluatePolicy(disabledPolicy, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
+  it.each([99_999, null])("allows a value of %s when the limits are off", (usd) => {
+    expect(decide({ usd }, { enabled: false })).toMatchObject({
+      action: "allow",
+      reasonCode: "POLICY_DISABLED",
     });
-    expect(decision.currentSpend).toBeDefined();
-    expect(decision.appliedPolicy).toBe(disabledPolicy);
-  });
-});
-
-describe("evaluatePolicy — safe tools", () => {
-  it("always allows safe tools regardless of amount", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "get_balance",
-      riskLevel: "safe",
-      estimatedUsd: 99999,
-    });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("SAFE_TOOL");
   });
 
-  it("includes tool name and risk level in decision", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "get_balance",
-      riskLevel: "safe",
-      estimatedUsd: 0,
-    });
-    expect(decision.toolName).toBe("get_balance");
-    expect(decision.riskLevel).toBe("safe");
+  it("allows a write that costs only network fees when the budget is used up", () => {
+    spendEarlier(500);
+    expect(decide({ usd: 0 })).toMatchObject({ action: "allow", reasonCode: "NO_SPEND" });
   });
 
-  it("still allows safe tools when estimatedUsd is null", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "get_balance",
-      riskLevel: "safe",
-      estimatedUsd: null,
+  it("allows an unknown value when the write needs approval", () => {
+    expect(decide({ usd: null, approval: true })).toMatchObject({
+      action: "allow",
+      reasonCode: "VALUE_UNKNOWN",
     });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("SAFE_TOOL");
-  });
-});
-
-describe("evaluatePolicy — gas-only tools", () => {
-  it("denies financial tool when estimatedUsd is null", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "approve_token",
-      riskLevel: "financial",
-      estimatedUsd: null,
-      walletBalanceUsd: 1000,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("UNESTIMABLE_FINANCIAL_WRITE");
   });
 
-  it("allows destructive tool when estimatedUsd is null", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "delete_wallet",
-      riskLevel: "destructive",
-      estimatedUsd: null,
-      walletBalanceUsd: 1000,
-    });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("GAS_ONLY");
-  });
-});
-
-describe("evaluatePolicy — financial tool within limits", () => {
-  it("allows financial tool when all limits are satisfied", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-      walletBalanceUsd: 1000,
-    });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("ALLOWED");
+  it("refuses an unknown value when nobody approves it", () => {
+    const decision = decide({ usd: null });
+    expect(decision).toMatchObject({ action: "deny", reasonCode: "VALUE_UNKNOWN" });
+    expect(decision.message).toContain("CONFIRM_WRITES=true");
   });
 
-  it("includes currentSpend and appliedPolicy in allow decision", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-      walletBalanceUsd: 1000,
-    });
-    expect(decision.currentSpend).toBeDefined();
-    expect(decision.currentSpend.hourlyUsd).toBeGreaterThanOrEqual(0);
-    expect(decision.appliedPolicy).toBe(DEFAULT_TREASURY_POLICY);
-  });
-});
+  it.each([
+    { knownUsd: 150, spent: 0, reasonCode: "SINGLE_TX_LIMIT" },
+    { knownUsd: 60, spent: 480, reasonCode: "HOURLY_LIMIT" },
+    { knownUsd: 60, spent: 0, reasonCode: "VALUE_UNKNOWN" },
+  ])(
+    "counts the known $knownUsd dollars of an unknown value: $reasonCode",
+    ({ knownUsd, spent, reasonCode }) => {
+      spendEarlier(spent);
+      const decision = decide({ usd: null, knownUsd, approval: true });
+      expect(decision.reasonCode).toBe(reasonCode);
+      expect(decision.action).toBe(reasonCode === "VALUE_UNKNOWN" ? "allow" : "deny");
+    }
+  );
 
-describe("evaluatePolicy — single transaction limit", () => {
-  it("denies financial tool exceeding single tx limit", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 150,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("SINGLE_TX_LIMIT");
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])("refuses a value of %s", (usd) => {
+    expect(decide({ usd, approval: true }).action).toBe("deny");
   });
 
-  it("includes tool name in deny decision", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 150,
-    });
-    expect(decision.toolName).toBe("transfer_token");
-    expect(decision.message).toContain("transfer_token");
-  });
-});
-
-describe("evaluatePolicy — hourly limit", () => {
-  it("denies financial tool when hourly limit would be exceeded", () => {
-    recordSpend("transfer_token", 480);
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("HOURLY_LIMIT");
+  it("refuses a write above the limit for one transaction", () => {
+    const decision = decide({ usd: 150, approval: true });
+    expect(decision).toMatchObject({ action: "deny", reasonCode: "SINGLE_TX_LIMIT" });
+    expect(decision.message).toContain("evm_transfer_erc20");
   });
 
-  it("reflects current spend in the decision", () => {
-    recordSpend("transfer_token", 480);
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-    });
+  it("refuses a write that doesn't fit in the hourly budget", () => {
+    spendEarlier(480);
+    const decision = decide();
+    expect(decision).toMatchObject({ action: "deny", reasonCode: "HOURLY_LIMIT" });
     expect(decision.currentSpend.hourlyUsd).toBe(480);
   });
-});
 
-describe("evaluatePolicy — daily limit", () => {
-  it("denies financial tool when daily limit would be exceeded", () => {
-    const tightDailyPolicy: TreasuryPolicy = {
-      ...DEFAULT_TREASURY_POLICY,
-      maxHourlyUsd: 99999,
-      maxDailyUsd: 200,
-    };
-    recordSpend("transfer_token", 150);
-    const decision = evaluatePolicy(tightDailyPolicy, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 100,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("DAILY_LIMIT");
-  });
-
-  it("reflects current daily spend in the decision", () => {
-    const tightDailyPolicy: TreasuryPolicy = {
-      ...DEFAULT_TREASURY_POLICY,
-      maxHourlyUsd: 99999,
-      maxDailyUsd: 200,
-    };
-    recordSpend("transfer_token", 150);
-    const decision = evaluatePolicy(tightDailyPolicy, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 100,
-    });
+  it("refuses a write that doesn't fit in the daily budget", () => {
+    spendEarlier(150);
+    const decision = decide({ usd: 100 }, { maxHourlyUsd: 99_999, maxDailyUsd: 200 });
+    expect(decision).toMatchObject({ action: "deny", reasonCode: "DAILY_LIMIT" });
     expect(decision.currentSpend.dailyUsd).toBe(150);
   });
-});
 
-describe("evaluatePolicy — x402 limit", () => {
-  it("denies x402 tool exceeding x402 limit", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "x402_pay",
-      riskLevel: "financial",
-      estimatedUsd: 10,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("X402_LIMIT");
-  });
-
-  it("allows x402 tool within x402 limit", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "x402_pay",
-      riskLevel: "financial",
-      estimatedUsd: 3,
-      walletBalanceUsd: 1000,
-    });
-    expect(decision.action).toBe("allow");
-  });
-
-  it("does not apply x402 limit to non-x402 tools", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 10,
-    });
-    expect(decision.reasonCode).not.toBe("X402_LIMIT");
+  it("has a lower limit for paid web requests only", () => {
+    expect(decide({ toolName: "x402_fetch", usd: 10 }).reasonCode).toBe("X402_LIMIT");
+    expect(decide({ toolName: "x402_fetch", usd: 3 }).reasonCode).toBe("ALLOWED");
+    expect(decide({ usd: 10 }).reasonCode).toBe("ALLOWED");
   });
 });
 
-describe("evaluatePolicy — decision shape", () => {
-  it("always includes all required fields", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-    });
-    expect(decision).toHaveProperty("action");
-    expect(decision).toHaveProperty("reasonCode");
-    expect(decision).toHaveProperty("message");
-    expect(decision).toHaveProperty("riskLevel");
-    expect(decision).toHaveProperty("toolName");
-    expect(decision).toHaveProperty("currentSpend");
-    expect(decision).toHaveProperty("appliedPolicy");
+describe("evaluatePolicy: the reserve in the chain's own coin", () => {
+  it.each([
+    { nativeUsd: 50, walletBalanceUsd: 100, reasonCode: "ALLOWED" },
+    { nativeUsd: 95, walletBalanceUsd: 100, reasonCode: "MIN_RESERVE" },
+    { nativeUsd: 50, walletBalanceUsd: null, reasonCode: "BALANCE_UNKNOWN" },
+  ])("decides $reasonCode", ({ nativeUsd, walletBalanceUsd, reasonCode }) => {
+    expect(decide({ usd: nativeUsd, nativeUsd, walletBalanceUsd }).reasonCode).toBe(reasonCode);
   });
 
-  it("currentSpend has all window fields", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-    });
-    expect(decision.currentSpend).toHaveProperty("hourlyUsd");
-    expect(decision.currentSpend).toHaveProperty("dailyUsd");
-    expect(decision.currentSpend).toHaveProperty("hourlyCount");
-    expect(decision.currentSpend).toHaveProperty("dailyCount");
-  });
-});
-
-describe("evaluatePolicy — min reserve", () => {
-  it("denies when wallet balance would drop below reserve", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 95,
-      walletBalanceUsd: 100,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("MIN_RESERVE");
+  it("holds when the rest of the value is unknown", () => {
+    const write = { usd: null, knownUsd: 30, nativeUsd: 30, approval: true };
+    expect(decide({ ...write, walletBalanceUsd: 35 }).reasonCode).toBe("MIN_RESERVE");
+    expect(decide({ ...write, walletBalanceUsd: 100 }).reasonCode).toBe("VALUE_UNKNOWN");
   });
 
-  it("denies when wallet balance is unknown and minReserveUsd > 0", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-      walletBalanceUsd: null,
-    });
-    expect(decision.action).toBe("deny");
-    expect(decision.reasonCode).toBe("BALANCE_UNKNOWN");
-  });
-
-  it("allows when projected balance stays above reserve", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "transfer_token",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-      walletBalanceUsd: 100,
-    });
-    expect(decision.action).toBe("allow");
-  });
-
-  it("skips reserve enforcement when wallet balance is not required", () => {
-    const decision = evaluatePolicy(DEFAULT_TREASURY_POLICY, {
-      toolName: "ccxt_private_write",
-      riskLevel: "financial",
-      estimatedUsd: 50,
-      walletBalanceUsd: null,
-      requiresWalletBalance: false,
-    });
-    expect(decision.action).toBe("allow");
-    expect(decision.reasonCode).toBe("ALLOWED");
+  it("doesn't count tokens", () => {
+    expect(decide({ usd: 95, walletBalanceUsd: 0 }).reasonCode).toBe("ALLOWED");
   });
 });

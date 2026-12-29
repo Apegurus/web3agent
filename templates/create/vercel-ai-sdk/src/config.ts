@@ -1,19 +1,19 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { openai } from "@ai-sdk/openai";
-import type { LanguageModelV1 } from "ai";
+import type { LanguageModel } from "ai";
 
 const PROVIDERS: Record<
   string,
-  { envKey: string; defaultModel: string; create: (id: string) => LanguageModelV1 }
+  { envKey: string; defaultModel: string; create: (id: string) => LanguageModel }
 > = {
   anthropic: {
     envKey: "ANTHROPIC_API_KEY",
-    defaultModel: "claude-sonnet-4-5",
+    defaultModel: "claude-sonnet-5-6",
     create: (id) => anthropic(id),
   },
   openai: {
     envKey: "OPENAI_API_KEY",
-    defaultModel: "gpt-5-mini",
+    defaultModel: "gpt-6.1-terra",
     create: (id) => openai(id),
   },
 };

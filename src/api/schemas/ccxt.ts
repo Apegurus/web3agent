@@ -25,11 +25,11 @@ export const ccxtArgsSchema = z
   .array(z.unknown())
   .optional()
   .describe(
-    "Positional arguments for the target CCXT method, in the same order that CCXT expects them"
+    "Positional arguments for the target CCXT method, in the same order that CCXT expects them. null leaves one out"
   );
 
 export const ccxtParamsSchema = z
-  .record(z.unknown())
+  .record(z.string(), z.unknown())
   .optional()
   .describe(
     "Optional CCXT params object passed as the final argument when the target method accepts exchange-specific overrides"

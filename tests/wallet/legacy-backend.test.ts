@@ -37,9 +37,6 @@ const activateWalletInternal = vi.fn<
 const deactivateWalletInternal = vi.fn<() => Promise<void>>(async () => {
   return;
 });
-const getPersistedKeyForSubprocessInternal = vi.fn<() => Promise<string | null>>(
-  async () => "0xfeed"
-);
 
 vi.mock("../../src/wallet/persistence-internal.js", () => ({
   initializeWalletInternal,
@@ -47,7 +44,6 @@ vi.mock("../../src/wallet/persistence-internal.js", () => ({
   getActiveAccountInternal,
   activateWalletInternal,
   deactivateWalletInternal,
-  getPersistedKeyForSubprocessInternal,
 }));
 
 describe("LegacyWalletBackend", () => {
@@ -75,8 +71,5 @@ describe("LegacyWalletBackend", () => {
 
     await backend.deactivate();
     expect(deactivateWalletInternal).toHaveBeenCalledTimes(1);
-
-    await expect(backend.getKeyForSubprocess()).resolves.toBe("0xfeed");
-    expect(getPersistedKeyForSubprocessInternal).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,3 +1,4 @@
+// allow: SIZE_OK — public SDK output-schema registry intentionally aggregates stable exported contracts.
 import { z } from "zod";
 import {
   addressSchema,
@@ -12,9 +13,35 @@ import {
 
 export const sameChainSwapQuoteResultSchema = z.object({
   kind: z.literal("same-chain").describe("Quote type"),
-  provider: z.literal("orbs").describe("Swap provider"),
+  provider: z.enum(["0x", "lifi", "orbs"]).describe("Swap provider"),
   chainId: z.number().describe("Chain ID"),
-  quote: z.record(z.unknown()).describe("Raw quote object from Orbs SDK"),
+  quote: z.record(z.string(), z.unknown()).describe("Raw quote object from the selected provider"),
+  adapterSource: z
+    .enum(["native", "lifi", "orbs"])
+    .optional()
+    .describe("Adapter implementation used for the selected provider"),
+  priceImpactBps: z
+    .object({
+      numerator: z.string().describe("Exact price-impact basis-point numerator"),
+      denominator: z.string().describe("Exact price-impact basis-point denominator"),
+    })
+    .optional()
+    .describe("Exact price impact relative to an optional normalized reference price"),
+  fallbackReason: z
+    .enum(["no-route", "provider-unavailable"])
+    .optional()
+    .describe("0x failure class that explicitly permitted LI.FI fallback"),
+  fallbackHistory: z
+    .array(
+      z.object({
+        provider: z.literal("0x").describe("Primary provider that failed"),
+        reason: z
+          .enum(["no-route", "provider-unavailable"])
+          .describe("Machine-readable fallback reason"),
+      })
+    )
+    .optional()
+    .describe("Ordered provider fallback decisions"),
 });
 
 // fromToken/toToken are overridden to optional because cross-chain quotes may
@@ -89,7 +116,7 @@ export const swapIntentSchema = z.object({
 /** @deprecated Use spotOrderIntentSchema instead. Removal is deferred until downstream migrations are coordinated. */
 export const twapIntentSchema = z.object({
   eip712: typedDataPayloadSchema.describe("EIP-712 typed data for signing"),
-  order: z.record(z.unknown()).describe("TWAP order data"),
+  order: z.record(z.string(), z.unknown()).describe("TWAP order data"),
   chainId: z.number().describe("Chain ID"),
   meta: z
     .object({
@@ -104,7 +131,7 @@ export const twapIntentSchema = z.object({
 /** @deprecated Use spotOrderIntentSchema instead. Removal is deferred until downstream migrations are coordinated. */
 export const limitIntentSchema = z.object({
   eip712: typedDataPayloadSchema.describe("EIP-712 typed data for signing"),
-  order: z.record(z.unknown()).describe("Limit order data"),
+  order: z.record(z.string(), z.unknown()).describe("Limit order data"),
   chainId: z.number().describe("Chain ID"),
   meta: z
     .object({
@@ -139,19 +166,21 @@ export const bridgeIntentSchema = z.object({
 // --- Operations ---
 
 export const preparedOperationSchema = z.object({
-  integration: z.enum(["orbs", "lifi", "goat"]).describe("Integration provider"),
+  integration: z.enum(["orbs", "lifi", "uniswap-v4", "zeroex"]).describe("Integration provider"),
   kind: z.string().describe("Operation type"),
   summary: z.string().describe("Human-readable summary"),
   actions: z.array(preparedActionSchema).describe("Actions for the caller to execute"),
   resumeState: z
     .object({
       version: z.literal(1).describe("Resume state format version"),
-      integration: z.enum(["orbs", "lifi", "goat"]).describe("Integration provider for resume"),
+      integration: z
+        .enum(["orbs", "lifi", "uniswap-v4", "zeroex"])
+        .describe("Integration provider for resume"),
       kind: z.string().describe("Operation type identifier"),
-      state: z.record(z.unknown()).describe("Internal operation state"),
+      state: z.record(z.string(), z.unknown()).describe("Internal operation state"),
     })
     .describe("Opaque state to pass to resumeOperation"),
-  meta: z.record(z.unknown()).optional().describe("Additional metadata"),
+  meta: z.record(z.string(), z.unknown()).optional().describe("Additional metadata"),
 });
 
 // --- Simulation ---
@@ -168,6 +197,9 @@ export const simulationResultSchema = z.object({
   success: z.literal(true).describe("Simulation succeeded"),
   gasEstimate: z.string().describe("Estimated gas usage"),
   balanceChanges: z.array(balanceChangeSchema).describe("Token balance changes"),
+  balanceChangesSource: z
+    .enum(["trace", "fallback"])
+    .describe("Whether balance changes came from a call trace or static calldata fallback"),
 });
 
 // --- Spot Order Intent ---
@@ -194,7 +226,7 @@ export const spotOrderIntentSchema = z.object({
       url: z.string().describe("URL to POST the signed order"),
       body: z
         .object({
-          order: z.record(z.unknown()).describe("Order witness to submit"),
+          order: z.record(z.string(), z.unknown()).describe("Order witness to submit"),
           signature: z.null().describe("Placeholder for signature after signing"),
           status: z.literal("pending").describe("Order status"),
         })
@@ -232,7 +264,7 @@ export const protocolTvlResultSchema = z.object({
   tvlChange1d: z.number().nullable().describe("TVL change over 1 day (%)"),
   tvlChange7d: z.number().nullable().describe("TVL change over 7 days (%)"),
   tvlChange30d: z.number().nullable().describe("TVL change over 30 days (%)"),
-  chainTvls: z.record(z.number()).describe("TVL broken down by chain"),
+  chainTvls: z.record(z.string(), z.number()).describe("TVL broken down by chain"),
   category: z.string().nullable().describe("Protocol category"),
   url: z.string().nullable().describe("Protocol website URL"),
 });
@@ -260,7 +292,9 @@ export const tokenPriceEntrySchema = z.object({
 });
 
 export const tokenPriceResultSchema = z.object({
-  coins: z.record(tokenPriceEntrySchema).describe("Price data keyed by coin identifier"),
+  coins: z
+    .record(z.string(), tokenPriceEntrySchema)
+    .describe("Price data keyed by coin identifier"),
 });
 
 export const gainerLoserEntrySchema = z.object({
@@ -595,7 +629,7 @@ export const swapSubmissionResultSchema = z.object({
 
 export const tokenSwappableResultSchema = z.object({
   swappable: z.boolean().describe("Whether the token pair is swappable"),
-  provider: z.enum(["orbs", "lifi"]).describe("Available swap provider"),
+  provider: z.enum(["0x", "orbs", "lifi"]).describe("Available swap provider"),
   kind: z.enum(["same-chain", "cross-chain"]).describe("Swap type"),
   reason: z.string().optional().describe("Reason if not swappable"),
 });
@@ -607,7 +641,7 @@ export const ccxtExchangeSummarySchema = z.object({
   name: z.string().describe("Human-readable exchange name"),
   countries: z.array(z.string()).optional().describe("Country codes where the exchange operates"),
   urls: z
-    .record(z.union([z.string(), z.record(z.string())]))
+    .record(z.string(), z.union([z.string(), z.record(z.string(), z.string())]))
     .optional()
     .describe("Exchange API and website URLs"),
   configuredAccounts: z
@@ -630,7 +664,7 @@ export const ccxtExchangeDescriptionSchema = z.object({
   exchangeId: z.string().describe("CCXT exchange identifier"),
   name: z.string().describe("Human-readable exchange name"),
   has: z
-    .record(z.union([z.boolean(), z.literal("emulated"), z.undefined()]))
+    .record(z.string(), z.union([z.boolean(), z.literal("emulated"), z.undefined()]))
     .describe("Exchange capability flags from CCXT"),
   timeframes: z.array(z.string()).optional().describe("Supported OHLCV candlestick timeframes"),
   symbols: z
@@ -659,6 +693,11 @@ export const pendingConfirmationResultSchema = z.object({
   status: z.literal("pending_confirmation").describe("Operation is pending user confirmation"),
   id: z.string().describe("Confirmation queue entry ID"),
   summary: z.string().describe("Human-readable summary of the pending operation"),
+  estimatedUsd: z
+    .number()
+    .nullable()
+    .optional()
+    .describe("Estimated dollar value. null when it is unknown, 0 when it only costs network fees"),
 });
 
 export const ccxtInvocationResultSchema = z.object({
@@ -666,7 +705,7 @@ export const ccxtInvocationResultSchema = z.object({
   account: z.string().optional().describe("Account name used for authenticated calls"),
   method: z.string().describe("CCXT method that was invoked"),
   classification: ccxtInvocationClassificationSchema,
-  result: z.unknown().describe("Raw result returned by the CCXT method"),
+  result: z.unknown().optional().describe("Raw result returned by the CCXT method"),
 });
 
 export const ccxtPrivateWriteResultSchema = z

@@ -153,7 +153,7 @@ export const agdpGetOfferingsOutputSchema = z.object({
         name: z.string().describe("Agent name"),
         description: z.string().describe("Agent description"),
         walletAddress: z.string().describe("Agent wallet address"),
-        metrics: z.record(z.unknown()).describe("Agent metrics payload"),
+        metrics: z.record(z.string(), z.unknown()).describe("Agent metrics payload"),
         offerings: z.array(z.unknown()).describe("Agent offerings list"),
       })
     )
@@ -161,7 +161,7 @@ export const agdpGetOfferingsOutputSchema = z.object({
 });
 
 export const agdpGetOfferingOutputSchema = z
-  .record(z.unknown())
+  .record(z.string(), z.unknown())
   .describe("Raw agent offering object with variable shape");
 
 export const agdpGetMyJobsOutputSchema = z.object({
@@ -177,11 +177,11 @@ export const agdpHireAgentOutputSchema = z.object({
       name: z.string().describe("Hired agent name"),
     })
     .describe("Hired agent metadata"),
-  job: z.record(z.unknown()).describe("Created job payload"),
+  job: z.record(z.string(), z.unknown()).describe("Created job payload"),
 });
 
 export const agdpCreateOfferingOutputSchema = z
-  .record(z.unknown())
+  .record(z.string(), z.unknown())
   .describe("Raw create-offering response payload with variable shape");
 
 // --- ERC-8004 outputs ---
@@ -239,7 +239,10 @@ export const erc8004GetFeedbackOutputSchema = z.object({
 export const x402CheckRequirementsOutputSchema = z.object({
   paymentRequired: z.boolean().describe("Whether payment is required"),
   message: z.string().optional().describe("Optional requirements message"),
-  requirements: z.record(z.unknown()).optional().describe("Optional payment requirements payload"),
+  requirements: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Optional payment requirements payload"),
 });
 
 export const x402FetchOutputSchema = z.object({
@@ -265,7 +268,7 @@ export const policyGetOutputSchema = z.object({
       maxX402PaymentUsd: z.number().optional().describe("Maximum USD allowed for x402 payment"),
     })
     .describe("Configured spending policy"),
-  currentSpend: z.record(z.unknown()).describe("Current spend tracking state"),
+  currentSpend: z.record(z.string(), z.unknown()).describe("Current spend tracking state"),
   remainingBudget: z.number().describe("Remaining budget in USD"),
   recentSpends: z.array(z.unknown()).optional().describe("Recent spend entries"),
 });

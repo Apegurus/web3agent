@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetCircuitBreakers, resilientFetch } from "../../src/utils/resilient-fetch.js";
 
 const FAST = { retry: { baseDelayMs: 1, maxDelayMs: 10 } };
@@ -122,6 +122,73 @@ describe("resilientFetch", () => {
     // maxRetries=2 means 3 total attempts (0, 1, 2), last one returns 500 as-is
     expect(res.status).toBe(500);
     expect(vi.mocked(fetch).mock.calls.length).toBe(3);
+  });
+
+  describe("with a time limit for retries", () => {
+    const busy = async () => new Response(null, { status: 503, headers: { "Retry-After": "5" } });
+    const breakDown = async () => {
+      throw new TypeError("fetch failed");
+    };
+    const request = (seconds: number) =>
+      resilientFetch("https://example.com", undefined, {
+        retry: { maxRetries: 1, baseDelayMs: 5_000, until: Date.now() + seconds * 1_000 },
+        circuitBreaker: { failureThreshold: 1 },
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(Math, "random").mockReturnValue(0);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ["an answer", busy],
+      ["a broken connection", breakDown],
+    ])("retries after %s only when there is time for it", async (_case, answer) => {
+      vi.mocked(fetch).mockImplementation(answer);
+      const inTime = Promise.allSettled([request(5.001)]);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await inTime;
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      resetCircuitBreakers();
+      const start = Date.now();
+      await Promise.allSettled([request(5)]);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(Date.now()).toBe(start);
+      // It is a failure like any other
+      await expect(request(5)).rejects.toThrow("Circuit open");
+    });
+
+    it("doesn't retry after any other error", async () => {
+      vi.mocked(fetch).mockRejectedValue(new Error("no address"));
+      await expect(request(60)).rejects.toThrow("no address");
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't wait after the last try", async () => {
+      vi.mocked(fetch).mockImplementation(breakDown);
+      const retry = { maxRetries: 0, baseDelayMs: 5_000 };
+      const failure = resilientFetch("https://example.com", undefined, { retry });
+      await expect(failure).rejects.toThrow("fetch failed");
+    });
+
+    it.each([
+      ["an answer", busy],
+      ["a broken connection", breakDown],
+    ])("doesn't retry after %s when the computer sleeps meanwhile", async (_case, answer) => {
+      vi.mocked(fetch).mockImplementation(answer);
+      const late = Promise.allSettled([request(60)]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await late;
+      expect(fetch).toHaveBeenCalledOnce();
+    });
   });
 
   it("retries on network TypeError", async () => {

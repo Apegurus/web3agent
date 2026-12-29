@@ -6,11 +6,11 @@ import {
   deactivateWalletInternal,
   deletePersistedWalletInternal,
   getActiveAccountInternal,
-  getPersistedKeyForSubprocessInternal,
   getWalletStateInternal,
   hasPersistedWalletKeyInternal,
   initializeWalletInternal,
 } from "./persistence-internal.js";
+import { limitSigningTime } from "./signing-time.js";
 
 export type { WalletMode };
 
@@ -36,7 +36,7 @@ export function getWalletState(): WalletState {
 
 export function getActiveAccount(): Account {
   const backend = getSelectedWalletBackendOrNull();
-  return backend ? backend.getAccount() : getActiveAccountInternal();
+  return limitSigningTime(backend ? backend.getAccount() : getActiveAccountInternal());
 }
 
 export async function initializeWallet(config: {
@@ -62,11 +62,6 @@ export async function activateWallet(params: {
 }): Promise<WalletState> {
   const backend = getSelectedWalletBackendOrNull();
   return backend ? backend.activate(params) : activateWalletInternal(params);
-}
-
-export async function getPersistedKeyForSubprocess(): Promise<string | null> {
-  const backend = getSelectedWalletBackendOrNull();
-  return backend ? backend.getKeyForSubprocess() : getPersistedKeyForSubprocessInternal();
 }
 
 export async function deactivateWallet(): Promise<void> {

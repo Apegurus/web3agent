@@ -12,7 +12,8 @@ startCommand:
         ZEROX_API_KEY: config.zeroxApiKey,
         COINGECKO_API_KEY: config.coingeckoApiKey,
         CCXT_CONFIG_PATH: config.ccxtConfigPath,
-        OWS_PASSPHRASE: config.owsPassphrase
+        OWS_PASSPHRASE: config.owsPassphrase,
+        WEB3AGENT_RESUME_STATE_SECRETS: config.resumeStateSecrets
       })) {
         if (typeof value === "string" && value.length > 0) env[key] = value;
       }
@@ -39,7 +40,7 @@ startCommand:
         description: Optional Etherscan API key for Etherscan-backed explorer tools.
       zeroxApiKey:
         type: string
-        description: Optional 0x API key for 0x price lookups.
+        description: Optional 0x API key, required for swaps on Robinhood Chain.
       coingeckoApiKey:
         type: string
         description: Optional CoinGecko API key for higher-rate market data.
@@ -49,6 +50,9 @@ startCommand:
       owsPassphrase:
         type: string
         description: Optional Open Wallet Standard vault passphrase for persisted local wallets.
+      resumeStateSecrets:
+        type: string
+        description: Optional comma-separated random 32+ character secrets shared by every replica for Orbs, LI.FI, and 0x resume-state authentication and rotation. Required on Windows for prepared operations.
     required: []
   exampleConfig:
     chainId: 8453

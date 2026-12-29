@@ -26,7 +26,6 @@ export interface HealthStatus {
   blockscout: BackendStatus;
   etherscan: BackendStatus;
   evm: BackendStatus;
-  goat: BackendStatus;
   lifi: BackendStatus;
   orbs: BackendStatus;
   ccxt: BackendStatus;

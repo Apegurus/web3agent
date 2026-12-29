@@ -44,7 +44,7 @@ describe("generated starter projects", () => {
   });
 
   for (const templateId of ["vercel-ai-sdk", "mastra", "mcp-host"] as const) {
-    it(`installs and passes npm run check for ${templateId}`, async () => {
+    it(`installs, type-checks and passes npm run check for ${templateId}`, async () => {
       const projectDir = join(TEMP_ROOT, templateId);
 
       await createProject({
@@ -58,6 +58,7 @@ describe("generated starter projects", () => {
       patchGeneratedPackage(projectDir);
 
       run("npm install", projectDir);
+      run("npx tsc --noEmit", projectDir);
       const output = run("npm run check", projectDir);
 
       expect(output.trim().length).toBeGreaterThan(0);

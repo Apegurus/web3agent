@@ -4,7 +4,6 @@ import {
   deactivateWalletInternal,
   deletePersistedWalletInternal,
   getActiveAccountInternal,
-  getPersistedKeyForSubprocessInternal,
   getWalletStateInternal,
   initializeWalletInternal,
 } from "./persistence-internal.js";
@@ -49,9 +48,5 @@ export class LegacyWalletBackend implements WalletBackend {
 
   async deletePersistedWallet(): Promise<void> {
     await deletePersistedWalletInternal();
-  }
-
-  async getKeyForSubprocess(): Promise<string | null> {
-    return getPersistedKeyForSubprocessInternal();
   }
 }

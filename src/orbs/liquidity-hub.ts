@@ -16,15 +16,17 @@ if (!("localStorage" in globalThis)) {
   });
 }
 
+import { isDeepStrictEqual } from "node:util";
 import type { Quote } from "@orbs-network/liquidity-hub-sdk";
 import { constructSDK } from "@orbs-network/liquidity-hub-sdk";
-import { type Account, type Hex, createPublicClient, maxUint256 } from "viem";
+import { type Account, type Hex, createPublicClient } from "viem";
 import { getChainById } from "../chains/registry.js";
 import { tryGetConfig } from "../config/env.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { assertAddress } from "../operations/validation.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
 import { withTimeout } from "../utils/timeout.js";
+import { addAllowance } from "./allowance.js";
 
 export type { Quote };
 
@@ -118,6 +120,75 @@ export function normalizeEip712ForSigning(
   };
 }
 
+/** How Orbs defines the message for a swap. The first four fields of the permit are Permit2's. */
+const SWAP_TYPES = {
+  PermitWitnessTransferFrom: [
+    { name: "permitted", type: "TokenPermissions" },
+    { name: "spender", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "witness", type: "ExclusiveDutchOrder" },
+  ],
+  TokenPermissions: [
+    { name: "token", type: "address" },
+    { name: "amount", type: "uint256" },
+  ],
+  ExclusiveDutchOrder: [
+    { name: "info", type: "OrderInfo" },
+    { name: "decayStartTime", type: "uint256" },
+    { name: "decayEndTime", type: "uint256" },
+    { name: "exclusiveFiller", type: "address" },
+    { name: "exclusivityOverrideBps", type: "uint256" },
+    { name: "inputToken", type: "address" },
+    { name: "inputStartAmount", type: "uint256" },
+    { name: "inputEndAmount", type: "uint256" },
+    { name: "outputs", type: "DutchOutput[]" },
+  ],
+  OrderInfo: [
+    { name: "reactor", type: "address" },
+    { name: "swapper", type: "address" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "additionalValidationContract", type: "address" },
+    { name: "additionalValidationData", type: "bytes" },
+  ],
+  DutchOutput: [
+    { name: "token", type: "address" },
+    { name: "startAmount", type: "uint256" },
+    { name: "endAmount", type: "uint256" },
+    { name: "recipient", type: "address" },
+  ],
+};
+
+/**
+ * Throws unless normalized typed data is a swap that lets Permit2 take exactly this amount of this
+ * token.
+ *
+ * The definitions have to match too. Permit2 reads a signature by position, so a field with a
+ * made-up name could put another amount where Permit2 looks for it.
+ */
+export function assertPermitMatches(
+  { domain, types, primaryType, message }: ReturnType<typeof normalizeEip712ForSigning>,
+  approved: { chainId: number; token: string; amount: string }
+): void {
+  const matches =
+    primaryType === "PermitWitnessTransferFrom" &&
+    isDeepStrictEqual(types, SWAP_TYPES) &&
+    isDeepStrictEqual(domain, {
+      name: "Permit2",
+      chainId: approved.chainId,
+      verifyingContract: PERMIT2_ADDRESS.toLowerCase(),
+    }) &&
+    isDeepStrictEqual(message.permitted, {
+      token: approved.token.toLowerCase(),
+      amount: BigInt(approved.amount).toString(),
+    });
+  if (matches) return;
+  throw new Error(
+    "The swap service asked for a signature that doesn't match the approved token and amount, so nothing was signed."
+  );
+}
+
 type LiquidityHubSDK = ReturnType<typeof constructSDK>;
 
 const sdkCache = new Map<string, LiquidityHubSDK>();
@@ -125,7 +196,7 @@ const sdkCache = new Map<string, LiquidityHubSDK>();
 const DEFAULT_PARTNERS: Record<number, string> = {
   56: "thena",
   137: "quickswap",
-  8453: "intentx",
+  8453: "quickswap",
   59144: "lynex",
 };
 
@@ -444,13 +515,13 @@ export async function prepareSwap(params: {
   const chain = getChainById(chainId);
   if (!chain) throw new Error(`Unsupported chain: ${chainId}`);
 
-  const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
   let fromToken: Hex = params.fromToken as Hex;
 
   if (isNativeTokenAddress(params.fromToken)) {
     const wrapped = getWrappedNativeToken(chainId);
     if (!wrapped) throw new Error(`No wrapped native token for chain ${chainId}`);
 
+    const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
     const walletClient = createWalletClientForChain(account, chainId);
     const hash = await walletClient.writeContract({
       address: wrapped,
@@ -465,26 +536,7 @@ export async function prepareSwap(params: {
     fromToken = wrapped;
   }
 
-  const allowance = await publicClient.readContract({
-    address: fromToken,
-    abi: SWAP_PREPARATION_ABI,
-    functionName: "allowance",
-    args: [account.address, PERMIT2_ADDRESS],
-  });
-
-  if ((allowance as bigint) < BigInt(inAmount)) {
-    const walletClient = createWalletClientForChain(account, chainId);
-    const hash = await walletClient.writeContract({
-      address: fromToken,
-      abi: SWAP_PREPARATION_ABI,
-      functionName: "approve",
-      args: [PERMIT2_ADDRESS, maxUint256],
-      chain,
-      account,
-    });
-    await publicClient.waitForTransactionReceipt({ hash });
-    process.stderr.write(`[orbs] Approved ${fromToken} → Permit2 (tx: ${hash})\n`);
-  }
-
+  const amount = BigInt(inAmount);
+  await addAllowance({ chainId, account, token: fromToken, spender: PERMIT2_ADDRESS, amount });
   return { fromToken };
 }

@@ -29,7 +29,6 @@ try {
       name: tool.name,
       source: tool.source,
       category: tool.category,
-      dynamic: tool.dynamic,
     }));
   const supportedChains = await runtime.invokeTool("list_supported_chains");
   const supportedChainsPayload = supportedChains.structuredContent;

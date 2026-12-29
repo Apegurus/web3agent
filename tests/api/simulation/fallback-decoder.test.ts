@@ -1,4 +1,4 @@
-import { encodeFunctionData, parseAbi } from "viem";
+import { type Hex, encodeFunctionData, parseAbi } from "viem";
 import { describe, expect, it } from "vitest";
 import {
   NATIVE_ASSET_ADDRESS,
@@ -78,6 +78,22 @@ describe("decodeFallbackBalanceChanges", () => {
         }),
       ])
     );
+  });
+
+  it.each<[string, Hex]>([
+    ["a plain transfer", "0x"],
+    ["a call it doesn't know", "0xdeadbeef"],
+  ])("shows the coins that %s sends", (_case, data) => {
+    const from = "0x1234567890123456789012345678901234567890";
+    const sent = { token: NATIVE_ASSET_ADDRESS, direction: "out", amount: 5n };
+
+    expect(decodeFallbackBalanceChanges({ from, to: tokenAddress, data, value: 5n })).toEqual([
+      sent,
+    ]);
+    expect(decodeFallbackBalanceChanges({ from, to: from, data, value: 5n })).toEqual([
+      sent,
+      { ...sent, direction: "in" },
+    ]);
   });
 
   it("returns empty for unknown selector", () => {

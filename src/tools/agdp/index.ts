@@ -1,5 +1,4 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import {
   type AgdpAgent,
   createJobViaApi,
@@ -7,8 +6,10 @@ import {
   getOfferingById,
   searchOfferings,
 } from "../../agdp/api.js";
+import { UNKNOWN_SPEND } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";
@@ -126,8 +127,10 @@ async function agdpHireAgent(params: Record<string, unknown>): Promise<CallToolR
   return executeWrite({
     toolName: "agdp_hire_agent",
     description,
-    params: { ...v.data, _cachedAgent: cachedAgent } as unknown as Record<string, unknown>,
+    params: { ...v.data, _cachedAgent: cachedAgent },
     executor: executeHireAgent,
+    // The marketplace sets the final price
+    spend: UNKNOWN_SPEND,
   });
 }
 

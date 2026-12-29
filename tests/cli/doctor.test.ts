@@ -29,7 +29,6 @@ function createHealthyRuntime() {
         blockscout: { name: "blockscout", status: "ok", toolCount: 1 },
         etherscan: { name: "etherscan", status: "not_configured" },
         evm: { name: "evm", status: "ok", toolCount: 2 },
-        goat: { name: "goat", status: "ok", toolCount: 4 },
         lifi: { name: "lifi", status: "ok", toolCount: 1 },
         orbs: { name: "orbs", status: "ok", toolCount: 1 },
         agenticEconomy: { name: "agentic-economy", status: "ok", toolCount: 1 },

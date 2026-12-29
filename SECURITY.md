@@ -7,7 +7,7 @@ web3agent uses two wallet storage backends:
 - **OWS encrypted vault** — preferred on macOS/Linux when `@open-wallet-standard/core` is available and `OWS_PASSPHRASE` is configured. The active wallet is stored as `web3agent-active` under `~/.web3agent/ows` by default, with metadata in `wallet-metadata.json`. The OWS spec requires passphrases to be at least 12 characters; web3agent warns on weak runtime passphrases and the local wallet CLI rejects values below that floor when creating/importing wallet material. Use 16+ mixed characters where possible.
 - **Legacy JSON fallback** — used when OWS is unavailable, `OWS_FORCE_LEGACY=1` is set, no OWS passphrase is configured, or the platform is Windows. It stores `~/.web3agent/wallet.json` with file permissions `0600` (owner read/write only). This follows the same model as `~/.ssh/id_rsa` — plaintext protected by filesystem permissions, not encryption.
 
-OWS encrypts wallet material at rest only when that backend is selected. The legacy fallback is plaintext protected by file permissions. OWS is also not a hardware enclave or sandbox: web3agent, MCP tools, and subprocess integrations run in the same trusted host process boundary and can request decrypted/exported material when signing or compatibility requires it.
+OWS encrypts wallet material at rest only when that backend is selected. The legacy fallback is plaintext protected by file permissions. OWS is also not a hardware enclave or sandbox: web3agent signs inside the trusted host process and can decrypt wallet material there.
 
 **Startup resolution order:**
 
@@ -39,7 +39,7 @@ If you explicitly accept that wallet secrets may be visible to the agent and inf
 
 ## Write Confirmation
 
-All state-changing operations (swaps, bridges, transfers, wallet activation/deactivation) are queued by default. The agent must call `transaction_confirm(id)` to execute.
+All state-changing operations (swaps, bridges, transfers, wallet activation and deletion) are queued by default. The agent must call `transaction_confirm(id)` to execute.
 
 - Pending operations are stored in `~/.web3agent/pending-ops.json` (mode 0600)
 - Operations expire after 30 minutes (configurable via `CONFIRM_TTL_MINUTES`)
@@ -63,6 +63,16 @@ Key implications:
 
 **Future improvement:** Session-bound confirmations where a different session or credential is required to confirm operations queued by an AI agent.
 
+## Spending Limits
+
+The [spending limits](README.md#spending-limits) catch mistakes. They are **not a wall around the agent**:
+
+- An agent that can run commands or edit files on the same machine can change `~/.web3agent/policy.json`, and the change works within seconds. Limits that are set as environment variables win over that file and can't change while the server runs.
+- When nobody can work out the dollar value of a write or of a part of it, it isn't refused. It waits for confirmation with a note such as "value unknown", and the same agent can confirm it.
+- They cover what web3agent signs and sends itself. They don't cover prepared operations that another wallet signs, or payments that your own code makes with `web3agent/x402`.
+
+Keep only what you can afford to lose in a wallet that an agent uses.
+
 ## Audit Log
 
 Confirmed, denied, and expired operations are logged to `~/.web3agent/audit.log` for post-hoc review.
@@ -70,7 +80,6 @@ Confirmed, denied, and expired operations are logged to `~/.web3agent/audit.log`
 ## Private Key Handling
 
 - Private keys are never logged to stderr or included in MCP tool responses unless agent-visible secret tools are explicitly enabled with `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS=1`.
-- The EVM MCP subprocess may receive the active private key via environment variables for GOAT/EVM compatibility. This raw-key export is logged as a warning only when a key is actually returned, and it stays inside the trusted host/subprocess boundary.
 - Ephemeral keys (generated for read-only mode) are never persisted or returned to the user
 - With the OWS backend, non-default mnemonic derivation (`accountIndex` or `addressIndex` other than `0`) may require decrypting/exporting the stored mnemonic inside the trusted host process so web3agent can derive the same address/key as viem. This plaintext material must not be logged or returned through MCP responses.
 

@@ -253,45 +253,6 @@ export async function activateWalletInternal(params: {
   return getWalletStateInternal();
 }
 
-export async function getPersistedKeyForSubprocessInternal(): Promise<string | null> {
-  // Check persisted wallet file FIRST — activateWallet() always writes here,
-  // so this reflects runtime wallet changes. Env vars are stale after activate.
-  const walletPath = getWalletPath();
-  if (existsSync(walletPath)) {
-    try {
-      const raw = await readFile(walletPath, "utf-8");
-      const data = JSON.parse(raw) as PersistedWallet;
-      if (data.type === "private-key") return data.privateKey;
-      if (data.type === "mnemonic") {
-        const account = mnemonicToAccount(data.mnemonic, {
-          accountIndex: data.accountIndex ?? 0,
-          addressIndex: data.addressIndex ?? 0,
-        });
-        const hdKey = account.getHdKey();
-        if (hdKey.privateKey) {
-          return `0x${Buffer.from(hdKey.privateKey).toString("hex")}`;
-        }
-      }
-    } catch (_error: unknown) {
-      /* subprocess key read failed — fall through to env vars */
-    }
-  }
-
-  if (process.env.PRIVATE_KEY) return process.env.PRIVATE_KEY;
-
-  if (process.env.MNEMONIC) {
-    const accountIndex = Number(process.env.WALLET_ACCOUNT_INDEX ?? 0);
-    const addressIndex = Number(process.env.WALLET_ADDRESS_INDEX ?? 0);
-    const account = mnemonicToAccount(process.env.MNEMONIC, { accountIndex, addressIndex });
-    const hdKey = account.getHdKey();
-    if (hdKey.privateKey) {
-      return `0x${Buffer.from(hdKey.privateKey).toString("hex")}`;
-    }
-  }
-
-  return null;
-}
-
 export async function deactivateWalletInternal(): Promise<void> {
   const ephemeral = resolveEphemeral(getConfiguredChainId());
   currentAccount = ephemeral.account;

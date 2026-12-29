@@ -1,7 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Hex } from "viem";
 import { createPublicClient, keccak256, toHex, zeroAddress } from "viem";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import {
   JobStatus,
   erc20ApproveAbi,
@@ -10,8 +9,10 @@ import {
   getPaymentTokenAddress,
 } from "../../acp/contract.js";
 import { getTransportForChain } from "../../config/wallet-factory.js";
+import { NO_SPEND, tokenSpend } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateAddress, validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";
@@ -111,8 +112,9 @@ async function acpCreateJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "erc8183_create_job",
     description: `Create ERC-8183 job: provider=${provider}, evaluator=${evaluator}, expires in ${expiryDuration}s, description=${description}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeCreateJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -176,8 +178,9 @@ async function acpSetBudget(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "erc8183_set_budget",
     description: `Set ERC-8183 job #${v.data.jobId} budget to ${v.data.amount}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeSetBudget,
+    spend: NO_SPEND,
   });
 }
 
@@ -229,8 +232,9 @@ async function acpFundJob(params: Record<string, unknown>): Promise<CallToolResu
   return executeWrite({
     toolName: "erc8183_fund_job",
     description: `Fund ERC-8183 job #${v.data.jobId} with ${v.data.expectedBudget} tokens. This will execute up to 2 transactions: (1) approve ${v.data.expectedBudget} ${paymentToken} to ACP contract, (2) fund job escrow. If step 2 fails after step 1 succeeds, retry - the approval will be reused automatically.`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId, paymentToken },
     executor: executeFundJob,
+    spend: tokenSpend(chainId, paymentToken, v.data.expectedBudget),
   });
 }
 
@@ -239,10 +243,12 @@ async function executeFundJob(params: Record<string, unknown>): Promise<CallTool
     const {
       jobId,
       expectedBudget,
+      paymentToken,
       chainId: rawChainId,
     } = params as {
       jobId: number;
       expectedBudget: string;
+      paymentToken: Hex;
       chainId?: number;
     };
 
@@ -252,7 +258,6 @@ async function executeFundJob(params: Record<string, unknown>): Promise<CallTool
     const ctx = buildWriteContext(chainId);
     if (!isWriteContext(ctx)) return ctx;
     const { chain, account, walletClient, publicClient } = ctx;
-    const paymentToken = getPaymentTokenAddress(chainId);
     const amount = BigInt(expectedBudget);
 
     const allowance = await publicClient.readContract({
@@ -304,8 +309,9 @@ async function acpSubmitJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "erc8183_submit_job",
     description: `Submit ERC-8183 job #${v.data.jobId} deliverable`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeSubmitJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -361,8 +367,9 @@ async function acpCompleteJob(params: Record<string, unknown>): Promise<CallTool
   return executeWrite({
     toolName: "erc8183_complete_job",
     description: `Complete ERC-8183 job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeCompleteJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -412,8 +419,9 @@ async function acpRejectJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "erc8183_reject_job",
     description: `Reject ERC-8183 job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeRejectJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -463,8 +471,9 @@ async function acpClaimRefund(params: Record<string, unknown>): Promise<CallTool
   return executeWrite({
     toolName: "erc8183_claim_refund",
     description: `Claim ERC-8183 refund for job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId: resolveToolChainId(v.data.chainId) },
     executor: executeClaimRefund,
+    spend: NO_SPEND,
   });
 }
 
@@ -506,6 +515,7 @@ export function getErc8183ToolDefinitions(): ToolDefinition[] {
       description: "Create an ERC-8183 job.",
       inputSchema: zodToJsonSchema(erc8183CreateJobSchema) as Record<string, unknown>,
       handler: acpCreateJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {
@@ -533,6 +543,7 @@ export function getErc8183ToolDefinitions(): ToolDefinition[] {
       description: "Submit job deliverable hash for an ERC-8183 job.",
       inputSchema: zodToJsonSchema(erc8183SubmitJobSchema) as Record<string, unknown>,
       handler: acpSubmitJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {
@@ -550,6 +561,7 @@ export function getErc8183ToolDefinitions(): ToolDefinition[] {
       description: "Reject an ERC-8183 job.",
       inputSchema: zodToJsonSchema(erc8183RejectJobSchema) as Record<string, unknown>,
       handler: acpRejectJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {

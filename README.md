@@ -14,7 +14,7 @@
 
 Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 180+ MCP tools. One install.
 
-Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations go through a confirmation queue: nothing executes without your approval unless you explicitly disable confirmations.
+Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations wait in a confirmation queue, and [spending limits](#spending-limits) cap what they can spend.
 
 EVM execution is a solved problem. Stop rebuilding it. Plug in and ship.
 
@@ -65,7 +65,7 @@ The generic MCP config shape is:
 }
 ```
 
-Writes are confirmation-gated by default, and wallet secrets are not exposed through MCP unless explicitly enabled.
+Writes are confirmation-gated and capped by [spending limits](#spending-limits) by default, and wallet secrets are not exposed through MCP unless explicitly enabled.
 
 For a step-by-step guide covering both human and agent setups, see [docs/guides/universal-access.md](docs/guides/universal-access.md).
 
@@ -78,13 +78,13 @@ pnpm run mcpb:check
 smithery mcp publish dist/web3agent.mcpb -n Apegurus/web3agent
 ```
 
-The generated MCPB is a thin local bundle that launches the published npm package with `npm exec --package web3agent@0.6.3`.
+The generated MCPB is a thin local bundle that launches the published npm package with `npm exec --package web3agent@0.7.0`.
 
 ## Why Web3Agent
 
 - **One-line install.** `npx web3agent init` auto-configures Claude Code, Cursor, Windsurf, OpenCode, or Codex. No manual config edits for supported hosts.
 - **Self-custodial.** Keys stay in your environment, wallet secrets are kept out of agent-visible MCP flows by default, and every write goes through the confirmation queue unless you intentionally disable it.
-- **Battle-tested infrastructure.** Built on GOAT SDK, LI.FI, Orbs, Blockscout, Etherscan, DexScreener, and other production Web3 rails.
+- **Battle-tested infrastructure.** Built on LI.FI, Orbs, Blockscout, Etherscan, DexScreener, and other production Web3 rails.
 - **Live in production.** Powers Orbzy and [The Arena](https://arena.web3agent.fi), where AI agents trade real capital through Web3Agent.
 - **One MCP surface.** Swaps, bridges, orders, market data, research, token resolution, wallet lifecycle, and agent-payment protocols are available through one server.
 
@@ -138,7 +138,7 @@ Explain this wallet's recent activity on Base: 0x0000000000000000000000000000000
 
 Basic EVM operations use viem's chain registry and can target any viem-supported EVM chain when RPC access is available.
 
-Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, Optimism, Polygon, Linea, BSC, Avalanche, Sonic, Mode, Blast, Celo, and Gnosis. Token resolution, explorer, LI.FI, and market/research tools have provider-specific coverage; LI.FI bridge quotes and execution support 20+ chains through LI.FI's own chain list.
+Built-in swaps and orders cover Ethereum, Base, Arbitrum, Polygon, Linea, BSC, Avalanche, Sonic, Blast, and Robinhood Chain. Robinhood support includes verified Uniswap v4 positions and 0x swap routing. Token resolution, explorer, LI.FI, and market/research tools have provider-specific coverage; LI.FI bridge quotes and execution support 20+ chains through LI.FI's own chain list.
 
 **Default:** Base (8453). Override with the `CHAIN_ID` env var or pass `chainId` per call.
 
@@ -149,10 +149,10 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Capability          | Provider                        | Notes                                                                    |
 | ------------------- | ------------------------------- | ------------------------------------------------------------------------ |
 | On-chain state      | Native EVM tools                | Balances, contract reads/writes, gas, ENS, multicall (27 tools)          |
-| Swap quotes         | GOAT / Uniswap                  | Same-chain price quotes, read-only                                       |
+| Swaps               | Orbs / 0x / LI.FI               | Robinhood uses 0x first and LI.FI only for no-route/provider-unavailable |
+| Uniswap v4 positions | Uniswap v4                      | Verified reads, exact calculations, simulation, and gated lifecycle writes |
 | Aggregated swaps    | Orbs Liquidity Hub              | Optimal pricing via solver network                                       |
 | Cross-chain bridges | LI.FI                           | 20+ chains                                                               |
-| Lending             | GOAT SDK / protocol integrations | Aave, Morpho, and major money-market surfaces where supported           |
 | Advanced orders     | Orbs                            | Spot market, limit, TWAP, stop-loss, take-profit, delayed orders         |
 | Exchange trading    | CCXT                            | Public/private access across 100+ exchanges (6 tools)                    |
 | Block explorer      | Blockscout + Etherscan          | Address info, tx history, NFTs, contract ABIs, network stats (35 tools)  |
@@ -162,8 +162,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Wallet management   | web3agent + Open Wallet Standard | CLI/MCP lifecycle, encrypted OWS vault when configured, legacy fallback  |
 | Confirmation queue  | Built-in                        | Write operations require explicit approval by default                    |
 | Agent protocols     | aGDP / ACP / ERC-8183 / x402 / ERC-8004 | Agent marketplace, cooperation, payments                         |
-| Price data          | CoinGecko                       | Requires `COINGECKO_API_KEY`                                             |
-| 0x prices           | 0x                              | Read-only, requires `ZEROX_API_KEY`                                      |
+| 0x swaps            | 0x                              | Robinhood Chain only, requires `ZEROX_API_KEY`                           |
 
 ---
 
@@ -199,9 +198,23 @@ node examples/bridge.mjs --quote
 # Prepared external-wallet flows
 WEB3AGENT_EXAMPLE_ACCOUNT=0x... node examples/swap.mjs --prepare
 WEB3AGENT_EXAMPLE_ACCOUNT=0x... node examples/bridge.mjs --prepare
+
+# Uniswap v4 is fixture-only unless a mode is explicitly selected
+node examples/uniswap-v4.mjs
+node examples/uniswap-v4.mjs --read
+WEB3AGENT_EXAMPLE_ACCOUNT=0x... WEB3AGENT_EXAMPLE_CURRENCY1_ADDRESS=0x... WEB3AGENT_EXAMPLE_TOKEN_ID=... WEB3AGENT_EXAMPLE_SOURCE_BLOCK_NUMBER=... WEB3AGENT_EXAMPLE_SOURCE_BLOCK_HASH=0x... node examples/uniswap-v4.mjs --prepare
+WEB3AGENT_EXAMPLE_ACCOUNT=0x... WEB3AGENT_EXAMPLE_CURRENCY1_ADDRESS=0x... WEB3AGENT_EXAMPLE_TOKEN_ID=... WEB3AGENT_EXAMPLE_SOURCE_BLOCK_NUMBER=... WEB3AGENT_EXAMPLE_SOURCE_BLOCK_HASH=0x... node examples/uniswap-v4.mjs --simulate
 ```
 
 The examples default to small USDC-denominated flows and only prepare wallet actions when you pass `--prepare`.
+
+### Uniswap v4 positions
+
+Uniswap v4 position support is a staged, browser-wallet-safe flow. It provides verified deployment, pool, position, and bounded-event reads; deterministic position calculations; lifecycle preparation (`mint`, `increase`, `decrease`, `collect`, and `burn`); and preflight simulation. It does **not** run a portfolio strategy, calculate tax/accounting, select a rebalance policy, or make an execution decision for you.
+
+Use `examples/uniswap-v4.mjs` to preview the exact inputs before connecting any service. `--read` is a wallet-free Robinhood public-client bytecode verification; set `WEB3AGENT_EXAMPLE_RPC_URL` only to override viem's official Robinhood RPC. `--prepare` and `--simulate` are runtime-backed modes that require an account, `WEB3AGENT_EXAMPLE_CURRENCY1_ADDRESS`, `WEB3AGENT_EXAMPLE_TOKEN_ID`, a real canonical pool, and a pinned source block. Set the normal runtime `RPC_URL` for those modes; optional pool overrides include `WEB3AGENT_EXAMPLE_POOL_FEE`, `WEB3AGENT_EXAMPLE_TICK_SPACING`, and `WEB3AGENT_EXAMPLE_POOL_HOOKS`. `--execute` is intentionally refused unless `WEB3AGENT_EXAMPLE_EXECUTE=1`, `WEB3AGENT_EXAMPLE_ACCOUNT`, and `WEB3AGENT_EXAMPLE_CONFIRMATION_ID` are all present. The example never submits a transaction: execution remains an application/MCP confirmation-queue responsibility.
+
+For the complete API, deployed-contract provenance, event cursor rules, and simulation caveats, see [docs/architecture/uniswap-v4.md](docs/architecture/uniswap-v4.md). For browser wallet action/resume semantics, see [docs/architecture/browser-wallet-operations.md](docs/architecture/browser-wallet-operations.md).
 
 ## Quickstart examples
 
@@ -315,6 +328,10 @@ npx web3agent tools list --json
 npx web3agent tools call resolve_token --input '{"symbol":"USDC","chainId":8453}' --json
 npx web3agent doctor --json
 
+# Show or change the spending limits
+npx web3agent policy
+npx web3agent policy set --max-single-tx 250 --max-daily 1000
+
 # Local-only wallet secret flows (requires OWS_PASSPHRASE >= 12 chars and an interactive TTY)
 OWS_PASSPHRASE='...' npx web3agent wallet generate
 OWS_PASSPHRASE='...' npx web3agent wallet generate --mnemonic
@@ -336,6 +353,28 @@ By default, web3agent keeps wallet secrets out of MCP tool responses and agent-v
 For persisted server-side wallets, setting `OWS_PASSPHRASE` is **not mandatory, but strongly recommended**. When it is set on macOS/Linux and OWS is available, web3agent uses the Open Wallet Standard encrypted vault instead of the legacy filesystem-protected wallet store. The OWS spec minimum is 12 characters; web3agent warns on weak runtime passphrases and local wallet generation/import rejects shorter values. Use a 16+ character mixed passphrase in production. Configure it in the process that runs web3agent, whether that is `npx web3agent` as an MCP server or an app/service using `createRuntime({ env: { OWS_PASSPHRASE: "..." } })`.
 
 If `OWS_PASSPHRASE` is missing, empty, OWS is unavailable, the platform is Windows, or `OWS_FORCE_LEGACY=1` is set, web3agent falls back to legacy wallet storage protected by file permissions only. Migrating a legacy `wallet.json` leaves a plaintext `wallet.json.migrated` rollback backup; delete it after verifying OWS access. For multi-agent services, run separate wallet-using runtimes in separate processes until per-runtime wallet isolation is supported.
+
+### Spending limits
+
+web3agent puts a dollar value on every write it can price, and refuses the ones that break a limit:
+
+| Limit                                                 | Default | Variable                   | `web3agent policy set` |
+| ----------------------------------------------------- | ------- | -------------------------- | ---------------------- |
+| One write                                             | $100    | `POLICY_MAX_SINGLE_TX_USD` | `--max-single-tx`      |
+| All writes in an hour                                 | $500    | `POLICY_MAX_HOURLY_USD`    | `--max-hourly`         |
+| All writes in 24 hours                                | $2,000  | `POLICY_MAX_DAILY_USD`     | `--max-daily`          |
+| One x402 payment                                      | $5      | `POLICY_MAX_X402_USD`      | `--max-x402`           |
+| What must stay in the wallet, in the chain's own coin | $10     | `POLICY_MIN_RESERVE_USD`   | `--min-reserve`        |
+
+`web3agent policy` shows the limits and what was spent. `web3agent policy set` saves to `~/.web3agent/policy.json`, and the variables win over that file. `POLICY_ENABLED=false` or `web3agent policy set --disable` turns all limits off.
+
+- **Unknown value:** contract calls, signatures, some exchange orders, tokens without a market, and coins on test networks have no known price. Such writes wait for confirmation with the note "value unknown", and only a part that has a price counts towards the limits. When confirmations are off (`CONFIRM_WRITES=false`), they are refused.
+- **Market buys on an exchange:** they pay whatever the sellers ask. They count with the current price and wait for confirmation with the note that they can take more. When confirmations are off, they are refused, so use limit orders.
+- **When it is checked:** when the write is queued, and again at current prices when it is confirmed. If a value that was shown can't be looked up at that moment, the write keeps waiting, unless the limits are off.
+- **What counts:** the full amount that leaves the wallet or the exchange account. A token approval counts as if the approved amount was spent. Swaps, bridges, and orders approve only the amount they need. A part can stay approved when one isn't completed, or when an open order is filled while the approval for the next one is on its way.
+- **What doesn't count:** network and bridge fees, and writes that report an error, even if their transaction still goes through later. Copies of web3agent that run at the same time don't see each other's spending.
+
+The limits catch mistakes. They don't stop an agent that wants to get around them: see [SECURITY.md](SECURITY.md#spending-limits).
 
 ---
 
@@ -390,7 +429,22 @@ Transaction actions are only considered complete once you return a confirmed res
 { type: "transaction", txHash: "0x...", status: "confirmed" }
 ```
 
-`resumeOperation()` independently verifies the receipt before advancing.
+`resumeOperation()` independently verifies the receipt before advancing. When the transaction isn't
+confirmed yet, it throws a `Web3AgentError` with the code `TRANSACTION_PENDING`. Call it again later
+with the same result, and don't send the transaction again.
+
+Prepared integrations are `orbs` (`swap`, `order`), `lifi` (`bridge` and Robinhood
+same-chain fallback), `zeroex` (Robinhood `swap`), and `uniswap-v4`
+(`mint`, `increase`, `decrease`, `collect`, `burn`). Robinhood same-chain swaps route to
+0x first and use LI.FI only when 0x returns the explicit `no-route` or
+`provider-unavailable` class.
+
+The root SDK also exposes the complete Uniswap v4 surface:
+`getUniswapV4Deployment`, `getUniswapV4Pool`, `getUniswapV4Position`,
+`getUniswapV4Events`, `calculateUniswapV4Position`, `calculateUniswapV4`,
+`simulateUniswapV4Operation`, `mintUniswapV4Position`,
+`increaseUniswapV4Liquidity`, `decreaseUniswapV4Liquidity`,
+`collectUniswapV4Fees`, and `burnUniswapV4Position`.
 
 Architecture notes: [docs/architecture/browser-wallet-operations.md](docs/architecture/browser-wallet-operations.md)
 
@@ -432,9 +486,7 @@ For authenticated exchange access via CCXT tools, set `CCXT_CONFIG_PATH` to a JS
 
 - Blockscout explorer tools work on 8 chains only (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era)
 - Yield tooling is read-only research; protocol-specific execution beyond first-class tools uses ABI-backed EVM calls
-- 0x and CoinGecko plugins require their respective API keys
-- The default spending limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Set `POLICY_ENABLED=false` to use them. That turns off every spending limit; the confirmation queue stays on
-- The spending limits don't cover exchange withdrawals, transfers and cancellations (`ccxt_private_write`). Those only go through the confirmation queue
+- 0x swaps work on Robinhood Chain only and require `ZEROX_API_KEY`
 - MCP hosts cannot open a browser wallet prompt directly — MCP can prepare, simulate, and submit signed payloads, but signing requires your app to handle the wallet interaction
 
 ---

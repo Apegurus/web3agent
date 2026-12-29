@@ -3,6 +3,7 @@ import type { RiskLevel } from "../policy/types.js";
 import type { RuntimeConfig } from "../types/config.js";
 import type { BackendStatus, ExplorerHealth, HealthStatus } from "../types/health.js";
 import type { WalletMode } from "../types/wallet.js";
+import type { UniswapV4OperationSimulationBackend } from "../uniswap-v4/reconcile-operation.js";
 
 export type ToolSource =
   | "wallet"
@@ -12,7 +13,6 @@ export type ToolSource =
   | "tokens"
   | "lifi"
   | "orbs"
-  | "goat"
   | "blockscout"
   | "etherscan"
   | "evm"
@@ -23,7 +23,9 @@ export type ToolSource =
   | "explorer"
   | "ccxt"
   | "market"
-  | "research";
+  | "research"
+  | "uniswap-v4"
+  | "zerox";
 
 export type ToolCategory =
   | "wallet"
@@ -45,7 +47,6 @@ export interface ToolCatalogEntry {
   inputSchema: Tool["inputSchema"];
   source: ToolSource;
   category: ToolCategory;
-  dynamic: boolean;
   riskLevel: RiskLevel;
   annotations?: Tool["annotations"];
 }
@@ -79,7 +80,6 @@ export interface RuntimeHealth {
     blockscout: BackendStatus;
     etherscan: BackendStatus;
     evm: BackendStatus;
-    goat: BackendStatus;
     lifi: BackendStatus;
     orbs: BackendStatus;
     ccxt: BackendStatus;
@@ -103,15 +103,12 @@ export function toHealthStatus(health: RuntimeHealth): HealthStatus {
     blockscout: health.backends.blockscout,
     etherscan: health.backends.etherscan,
     evm: health.backends.evm,
-    goat: health.backends.goat,
     lifi: health.backends.lifi,
     orbs: health.backends.orbs,
     ccxt: health.backends.ccxt,
     agenticEconomy: health.backends.agenticEconomy,
   };
 }
-
-export type RuntimeToolListener = () => void;
 
 export interface WalletGenerateResult {
   address: string;
@@ -210,4 +207,5 @@ export interface Web3AgentRuntime {
 export interface CreateRuntimeOptions {
   config?: RuntimeConfig;
   env?: Partial<Record<string, string>>;
+  uniswapV4SimulationBackend?: UniswapV4OperationSimulationBackend;
 }

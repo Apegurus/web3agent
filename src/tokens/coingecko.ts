@@ -43,6 +43,7 @@ export const FALLBACK_PLATFORM_CHAIN_IDS: Readonly<Record<string, number>> = {
   celo: 42220,
   mantle: 5000,
   mode: 34443,
+  robinhood: 4663,
 };
 
 let cachedTopTokenSignals:

@@ -123,7 +123,6 @@ describe("runToolsCommand", () => {
             source: "wallet",
             category: "wallet",
             riskLevel: "safe",
-            dynamic: false,
             description: "wallet",
             inputSchema: { type: "object", properties: {} },
           },
@@ -132,7 +131,6 @@ describe("runToolsCommand", () => {
             source: "ccxt",
             category: "market",
             riskLevel: "safe",
-            dynamic: false,
             description: "invoke a public ccxt method",
             inputSchema: { type: "object", properties: { exchange: { type: "string" } } },
           },
@@ -174,7 +172,6 @@ describe("runToolsCommand", () => {
                 source: "tokens",
                 category: "tokens",
                 riskLevel: "safe",
-                dynamic: false,
                 description: "resolve a token",
                 inputSchema: { type: "object", properties: { symbol: { type: "string" } } },
               }

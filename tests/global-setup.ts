@@ -1,45 +1,36 @@
 import { execSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { getPackWorkDir, withPackLock } from "./e2e/pack-mutex.js";
+import { inject, isWatchMode } from "vitest";
+import { withPackLock } from "./e2e/pack-mutex.js";
 
 const ROOT = process.cwd();
 
-function gitOutput(command: string): string {
-  return execSync(command, { cwd: ROOT, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+/** All test files of a run share these packages. In watch mode a run doesn't end, so each packs. */
+export const PACKS = join(inject("runFolder"), isWatchMode() ? `packs-${randomUUID()}` : "packs");
+
+/** Fills a folder once. It only exists when it is complete, so an error makes the next one retry. */
+export function fillOnce(folder: string, fill: (draft: string) => void): void {
+  if (existsSync(folder)) return;
+  const draft = mkdtempSync(`${folder}-draft-`);
+  fill(draft);
+  renameSync(draft, folder);
 }
 
-function buildStateKey(): string {
-  const hash = createHash("sha256");
-  hash.update(readFileSync(join(ROOT, "package.json"), "utf-8"));
-  hash.update(readFileSync(join(ROOT, "packages", "create-web3agent", "package.json"), "utf-8"));
-  hash.update(gitOutput("git rev-parse HEAD"));
-  hash.update(gitOutput("git diff --binary"));
-  return hash.digest("hex").slice(0, 16);
+function packBoth(folder: string): void {
+  for (const cwd of [ROOT, join(ROOT, "packages", "create-web3agent")]) {
+    execSync(`pnpm pack --pack-destination ${folder}`, { cwd, stdio: "inherit" });
+  }
 }
 
-function buildOutputsExist(): boolean {
-  return (
-    existsSync(join(ROOT, "dist", "cli.js")) &&
-    existsSync(join(ROOT, "dist", "index.js")) &&
-    existsSync(join(ROOT, "packages", "create-web3agent", "dist", "index.js"))
-  );
-}
-
-// Both `pnpm build` and `pnpm pack` (whose prepack hook re-runs the build)
-// invoke tsup with `clean: true`, which deletes `dist/` before recompiling.
-// Two parallel callers — even one build + one pack — race on that directory
-// and produce ENOENT. The pack-mutex serializes both operations on the same
-// lock since they share the dist/ contention domain.
-export function ensureBuild(): void {
-  withPackLock(() => {
-    const stampPath = join(getPackWorkDir(), `build-${buildStateKey()}.stamp`);
-    if (existsSync(stampPath) && buildOutputsExist()) return;
-    execSync("pnpm build", {
-      cwd: ROOT,
-      stdio: "inherit",
-    });
-    writeFileSync(stampPath, `${new Date().toISOString()}\n`, "utf-8");
+// The prepack hook of `pnpm pack` builds the package. It invokes tsup with
+// `clean: true`, which deletes `dist/` before recompiling. Two parallel
+// callers would race on that directory and produce ENOENT, so everyone who
+// writes or reads `dist/` holds the pack-mutex. No test builds it otherwise.
+export function withBuiltArtifacts<T>(fn: () => T): T {
+  return withPackLock(() => {
+    fillOnce(PACKS, packBoth);
+    return fn();
   });
 }

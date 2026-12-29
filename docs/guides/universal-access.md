@@ -158,7 +158,7 @@ The M1 parity flow is intentionally:
 Example lifecycle:
 
 ```bash
-npx web3agent tool call lifi_execute_bridge --input '{"fromChainId":1,"toChainId":8453,"fromToken":"0x0000000000000000000000000000000000000000","toToken":"0x0000000000000000000000000000000000000000","fromAmount":"1000000000000000000"}' --json
+npx web3agent tool call lifi_execute_bridge --input '{"fromChainId":1,"toChainId":8453,"fromToken":"0x0000000000000000000000000000000000000000","toToken":"0x0000000000000000000000000000000000000000","fromAmount":"10000000000000000"}' --json
 
 npx web3agent tool call transaction_confirm --input '{"id":"<pending-operation-id>"}' --json
 ```
@@ -276,7 +276,7 @@ If the host can invoke tools, run `server_status` and confirm the response is st
 Tell the user:
 
 - read-only tools work without activating a wallet
-- write actions are confirmation-gated by default
+- write actions are confirmation-gated by default, and spending limits cap them, for example at $100 for one write
 - browser-wallet flows are indirect: `web3agent` can prepare and resume, but a generic MCP host cannot click a wallet popup for the user
 
 Recommend this first sequence:

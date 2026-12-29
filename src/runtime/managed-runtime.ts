@@ -1,3 +1,4 @@
+// allow: SIZE_OK — core runtime state machine keeps lifecycle, policy, and tool-registry invariants co-located.
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { BlockscoutClient as ExplorerBlockscoutClient } from "../api/explorer/blockscout/client.js";
 import { EtherscanClient as ExplorerEtherscanClient } from "../api/explorer/etherscan/client.js";
@@ -5,23 +6,7 @@ import { ExplorerRouter } from "../api/explorer/router.js";
 import { getCcxtRuntimeState } from "../ccxt/runtime-state.js";
 import { ValidationError, parseEnv, setConfig, withConfig } from "../config/env.js";
 import { createDefaultHealthStatus } from "../config/health.js";
-import { dispatchGoatTool } from "../goat/dispatch.js";
-import { GoatProvider } from "../goat/provider.js";
-import {
-  getCachedBalanceUsd,
-  refreshBalanceUsd,
-  resetBalanceCache,
-} from "../policy/balance-cache.js";
-import { resolvePolicy } from "../policy/config.js";
-import { evaluatePolicy } from "../policy/engine.js";
-import { extractEstimatedUsd } from "../policy/extract-usd.js";
-import {
-  commitReservation,
-  loadSpendLog,
-  recordSpend,
-  releaseReservation,
-  reserveSpend,
-} from "../policy/spend-tracker.js";
+import { loadSpendLog } from "../policy/spend-tracker.js";
 import type { RiskLevel } from "../policy/types.js";
 import {
   getAcpToolDefinitions as getAcpVirtualsToolDefinitions,
@@ -46,23 +31,29 @@ import {
 } from "../tools/register.js";
 import { getResearchToolDefinitions } from "../tools/research/index.js";
 import { getTokenToolDefinitions } from "../tools/tokens/index.js";
+import {
+  getUniswapV4ToolDefinitions,
+  registerUniswapV4Executors,
+} from "../tools/uniswap-v4/index.js";
 import { setHealthStatus } from "../tools/utility/index.js";
 import { registerWalletExecutors } from "../tools/wallet/index.js";
 import { getX402ToolDefinitions, registerX402Executors } from "../tools/x402/index.js";
+import { getZeroExToolDefinitions, registerZeroExExecutors } from "../tools/zerox/index.js";
 import type { RuntimeConfig } from "../types/config.js";
 import type { HealthStatus } from "../types/health.js";
+import type { UniswapV4OperationSimulationBackend } from "../uniswap-v4/reconcile-operation.js";
 import { formatToolError } from "../utils/errors.js";
 import { sanitizeToolInput } from "../utils/sanitize.js";
 import { getToolResultPayload, normalizeCallToolResult } from "../utils/tool-results.js";
+import { withApprovalSetting } from "../utils/write.js";
 import { selectWalletBackend } from "../wallet/backend-selector.js";
 import { confirmationQueue } from "../wallet/confirmation.js";
 import { walletEvents } from "../wallet/events.js";
 import { getWalletState, initializeWallet } from "../wallet/persistence.js";
-import { createGoatToolMetadata, normalizeInputSchema } from "./tool-metadata.js";
+import { normalizeInputSchema } from "./tool-metadata.js";
 import {
   type CreateRuntimeOptions,
   type RuntimeHealth,
-  type RuntimeToolListener,
   type ToolCatalogEntry,
   type ToolCategory,
   type ToolSource,
@@ -96,8 +87,7 @@ function toCatalogEntry(
     riskLevel?: RiskLevel | ((args: Record<string, unknown>) => RiskLevel);
     annotations?: Tool["annotations"];
   },
-  source: ToolSource,
-  dynamic = false
+  source: ToolSource
 ): ToolCatalogEntry {
   return {
     name: tool.name,
@@ -105,7 +95,6 @@ function toCatalogEntry(
     inputSchema: normalizeInputSchema(tool.inputSchema),
     source,
     category: tool.category,
-    dynamic,
     riskLevel: typeof tool.riskLevel === "function" ? "financial" : (tool.riskLevel ?? "safe"),
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   };
@@ -157,14 +146,9 @@ async function bootstrapCoreState(config: RuntimeConfig): Promise<number> {
   registerAgdpExecutors();
   registerErc8004Executors();
   registerEvmExecutors();
+  registerUniswapV4Executors();
+  registerZeroExExecutors();
   await loadSpendLog();
-
-  const wallet = getWalletState();
-  if (wallet.address) {
-    refreshBalanceUsd(wallet.address, wallet.chainId).catch((e: unknown) => {
-      process.stderr.write(`[web3agent] Initial balance refresh failed: ${e}\n`);
-    });
-  }
 
   return confirmationQueue.loadQueue();
 }
@@ -175,7 +159,6 @@ function summarizeBackends(health: HealthStatus): RuntimeHealth["backends"] {
     blockscout: { ...health.blockscout },
     etherscan: { ...health.etherscan },
     evm: { ...health.evm },
-    goat: { ...health.goat },
     lifi: { ...health.lifi },
     orbs: { ...health.orbs },
     ccxt: { ...health.ccxt },
@@ -191,6 +174,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
   private readonly frameworkTools: ToolDefinition[];
   private readonly lifiTools: ToolDefinition[];
   private readonly orbsTools: ToolDefinition[];
+  private readonly zeroExTools: ToolDefinition[];
   private readonly tokenTools: ToolDefinition[];
   private readonly x402Tools: ToolDefinition[];
   private readonly erc8183Tools: ToolDefinition[];
@@ -204,8 +188,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
   private explorerToolCount = 0;
   private readonly marketTools = getMarketToolDefinitions();
   private readonly researchTools = getResearchToolDefinitions();
-  private readonly goatProvider: GoatProvider;
-  private readonly listeners = new Set<RuntimeToolListener>();
+  private readonly uniswapV4Tools: ToolDefinition[];
   private readonly health: HealthStatus;
   private readonly toolRecords = new Map<string, RuntimeToolRecord>();
   private walletChangeHandler?: () => void;
@@ -213,11 +196,10 @@ export class ManagedRuntime implements Web3AgentRuntime {
 
   constructor(
     readonly config: RuntimeConfig,
-    goatProvider: GoatProvider,
     explorerDeps: ExplorerDeps,
-    pendingOpsRestored: number
+    pendingOpsRestored: number,
+    uniswapV4SimulationBackend?: UniswapV4OperationSimulationBackend
   ) {
-    this.goatProvider = goatProvider;
     this.explorerDeps = explorerDeps;
     this.pendingOpsRestored = pendingOpsRestored;
     this.frameworkTools = [
@@ -228,6 +210,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
     ];
     this.lifiTools = getLifiToolDefinitions();
     this.orbsTools = getOrbsToolDefinitions();
+    this.zeroExTools = getZeroExToolDefinitions();
     this.tokenTools = getTokenToolDefinitions();
     this.x402Tools = getX402ToolDefinitions();
     this.erc8183Tools = getErc8183ToolDefinitions();
@@ -237,6 +220,9 @@ export class ManagedRuntime implements Web3AgentRuntime {
     this.evmTools = getEvmToolDefinitions();
     this.policyTools = getPolicyToolDefinitions();
     this.ccxtTools = getCcxtToolDefinitions();
+    this.uniswapV4Tools = getUniswapV4ToolDefinitions({
+      simulationBackend: uniswapV4SimulationBackend,
+    });
     this.health = createDefaultHealthStatus();
 
     this.wallet = {
@@ -277,7 +263,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
         "[web3agent] ETHERSCAN_API_KEY not set — Etherscan-backed explorer tools will be unavailable\n"
       );
     }
-    this.rebuildToolRegistry();
+    this.registerTools();
     this.refreshHealthStatus();
     this.walletChangeHandler = () => {
       const flushed = confirmationQueue.flushAll();
@@ -286,23 +272,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
           `[web3agent] Wallet changed — flushed ${flushed} pending operation(s) from confirmation queue\n`
         );
       }
-      resetBalanceCache();
-      const wallet = getWalletState();
-      if (wallet.address) {
-        refreshBalanceUsd(wallet.address, wallet.chainId).catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to refresh wallet balance: ${e}\n`);
-        });
-      }
-      this.goatProvider
-        .waitForRebuild()
-        .then(() => {
-          this.rebuildToolRegistry();
-          this.refreshHealthStatus();
-          this.emitToolsChanged();
-        })
-        .catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to refresh runtime tools: ${e}\n`);
-        });
     };
     walletEvents.on("wallet-changed", this.walletChangeHandler);
   }
@@ -359,79 +328,12 @@ export class ManagedRuntime implements Web3AgentRuntime {
       );
     }
 
-    const isFinancial = resolvedRiskLevel === "financial";
-    const rawEstimatedUsd = isFinancial ? await extractEstimatedUsd(args) : null;
-    let reservationId: number | null = null;
-    let spendWalletAddress: string | undefined;
-
-    if (isFinancial) {
-      const wallet = getWalletState();
-      const requiresWalletBalance = name !== "ccxt_private_write";
-      spendWalletAddress = requiresWalletBalance ? wallet.address : undefined;
-      const policyChainId =
-        typeof args.chainId === "number" ? (args.chainId as number) : wallet.chainId;
-      let walletBalanceUsd: number | null = null;
-      if (requiresWalletBalance && rawEstimatedUsd !== 0) {
-        walletBalanceUsd = getCachedBalanceUsd(wallet.address, policyChainId);
-        if (walletBalanceUsd === null && wallet.address) {
-          walletBalanceUsd = await refreshBalanceUsd(wallet.address, policyChainId);
-        }
-      }
-
-      if (rawEstimatedUsd !== null && rawEstimatedUsd > 0) {
-        reservationId = reserveSpend(name, rawEstimatedUsd, spendWalletAddress);
-      }
-
-      const decision = evaluatePolicy(resolvePolicy(this.config), {
-        toolName: name,
-        riskLevel: resolvedRiskLevel,
-        estimatedUsd: rawEstimatedUsd,
-        walletBalanceUsd,
-        requiresWalletBalance,
-      });
-
-      if (decision.action === "deny") {
-        if (reservationId !== null) releaseReservation(reservationId);
-        return formatToolError("POLICY_DENIED", decision.message, {
-          reasonCode: decision.reasonCode,
-          currentSpend: decision.currentSpend,
-          limits: {
-            maxSingleTransactionUsd: decision.appliedPolicy.maxSingleTransactionUsd,
-            maxHourlyUsd: decision.appliedPolicy.maxHourlyUsd,
-            maxDailyUsd: decision.appliedPolicy.maxDailyUsd,
-          },
-        });
-      }
-    }
-
     try {
-      const result = await withConfig(this.config, () => tool.handler(args));
-      const normalized = normalizeCallToolResult(result);
-
-      if (isFinancial && !normalized.isError) {
-        const payload = getToolResultPayload(normalized);
-        const isPendingConfirmation =
-          payload !== null &&
-          typeof payload === "object" &&
-          "status" in payload &&
-          payload.status === "pending_confirmation";
-
-        if (!isPendingConfirmation) {
-          if (reservationId !== null) {
-            commitReservation(reservationId);
-          } else if (rawEstimatedUsd !== null && rawEstimatedUsd > 0) {
-            recordSpend(name, rawEstimatedUsd, spendWalletAddress);
-          }
-        } else if (reservationId !== null) {
-          releaseReservation(reservationId);
-        }
-      } else if (reservationId !== null) {
-        releaseReservation(reservationId);
-      }
-
-      return normalized;
+      const result = await withConfig(this.config, () =>
+        withApprovalSetting(() => tool.handler(args))
+      );
+      return normalizeCallToolResult(result);
     } catch (e: unknown) {
-      if (reservationId !== null) releaseReservation(reservationId);
       return formatToolError("TOOL_INVOCATION_FAILED", e instanceof Error ? e.message : String(e));
     }
   }
@@ -449,13 +351,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
     };
   }
 
-  onToolsChanged(listener: RuntimeToolListener): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-
   async shutdown(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -463,9 +358,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       walletEvents.off("wallet-changed", this.walletChangeHandler);
       this.walletChangeHandler = undefined;
     }
-    this.goatProvider.shutdown();
-    // biome-ignore lint/suspicious/noEmptyBlockStatements: best-effort wait before provider teardown
-    await this.goatProvider.waitForRebuild().catch(() => {});
   }
 
   private async requireToolData<T = unknown>(
@@ -478,12 +370,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       throw new Error(payload.error.message ?? `Tool invocation failed: ${name}`);
     }
     return payload.data as T;
-  }
-
-  private emitToolsChanged(): void {
-    for (const listener of this.listeners) {
-      listener();
-    }
   }
 
   private refreshHealthStatus(): void {
@@ -528,12 +414,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
       status: "ok",
       toolCount: this.evmTools.length,
       message: `Loaded ${this.evmTools.length} native tools`,
-    };
-    this.health.goat = {
-      name: "goat",
-      status: "ok",
-      toolCount: this.goatProvider.getAllToolNames().length,
-      message: `Loaded ${this.goatProvider.getAllToolNames().length} tools`,
     };
     this.health.lifi = {
       name: "lifi",
@@ -590,9 +470,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
     setHealthStatus(this.health, this.toolRecords.size);
   }
 
-  private rebuildToolRegistry(): void {
-    this.toolRecords.clear();
-
+  private registerTools(): void {
     for (const tool of this.frameworkTools) {
       this.toolRecords.set(tool.name, {
         ...toCatalogEntry(tool, this.getFrameworkSource(tool.name)),
@@ -625,6 +503,14 @@ export class ManagedRuntime implements Web3AgentRuntime {
       });
     }
 
+    for (const tool of this.zeroExTools) {
+      this.toolRecords.set(tool.name, {
+        ...toCatalogEntry(tool, "zerox"),
+        handler: (args) => tool.handler(args),
+        originalRiskLevel: tool.riskLevel,
+      });
+    }
+
     for (const tool of this.policyTools) {
       this.toolRecords.set(tool.name, {
         ...toCatalogEntry(tool, "utility"),
@@ -642,6 +528,7 @@ export class ManagedRuntime implements Web3AgentRuntime {
       ["ccxt", this.ccxtTools],
       ["market", this.marketTools],
       ["research", this.researchTools],
+      ["uniswap-v4", this.uniswapV4Tools],
     ];
     for (const [source, tools] of toolGroups) {
       for (const tool of tools) {
@@ -670,35 +557,6 @@ export class ManagedRuntime implements Web3AgentRuntime {
         originalRiskLevel: tool.riskLevel,
       });
     }
-
-    const goatSnapshot = this.goatProvider.getReferenceSnapshot();
-    if (!goatSnapshot) return;
-
-    for (const tool of goatSnapshot.listOfTools) {
-      const goatTool = createGoatToolMetadata(tool);
-      const goatRiskLevel: RiskLevel = goatTool.annotations?.destructiveHint ? "financial" : "safe";
-
-      this.toolRecords.set(tool.name, {
-        ...toCatalogEntry(
-          {
-            name: goatTool.name,
-            description: goatTool.description,
-            inputSchema: goatTool.inputSchema,
-            category: "onchain",
-            riskLevel: goatRiskLevel,
-            annotations: goatTool.annotations,
-          },
-          "goat",
-          true
-        ),
-        handler: async (args) =>
-          dispatchGoatTool(tool.name, args, {
-            config: this.config,
-            goatProvider: this.goatProvider,
-          }),
-        originalRiskLevel: goatRiskLevel,
-      });
-    }
   }
 
   private getFrameworkSource(toolName: string): ToolSource {
@@ -724,9 +582,6 @@ export async function createRuntime(options: CreateRuntimeOptions = {}): Promise
   setConfig(config);
   const pendingOpsRestored = await bootstrapCoreState(config);
 
-  const runtimeGoatProvider = new GoatProvider();
-  await runtimeGoatProvider.initialize(config);
-
   const explorerBlockscout = new ExplorerBlockscoutClient();
   const explorerEtherscan = config.etherscanApiKey
     ? new ExplorerEtherscanClient(config.etherscanApiKey)
@@ -741,7 +596,12 @@ export async function createRuntime(options: CreateRuntimeOptions = {}): Promise
     etherscan: explorerEtherscan,
   };
 
-  const runtime = new ManagedRuntime(config, runtimeGoatProvider, explorerDeps, pendingOpsRestored);
+  const runtime = new ManagedRuntime(
+    config,
+    explorerDeps,
+    pendingOpsRestored,
+    options.uniswapV4SimulationBackend
+  );
   runtime.initialize();
   return runtime;
 }

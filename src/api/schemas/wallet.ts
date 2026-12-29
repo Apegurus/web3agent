@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { addressSchema, hexSchema } from "./common.js";
+import { addressSchema, hexSchema, required } from "./common.js";
 
 export const walletFromMnemonicSchema = z.object({
   mnemonic: z
-    .string({ required_error: "mnemonic is required" })
+    .string(required("mnemonic"))
     .min(1, "mnemonic must not be empty")
     .describe("BIP-39 mnemonic phrase"),
   accountIndex: z.number().optional().describe("BIP-44 account index (default 0)"),
@@ -12,7 +12,7 @@ export const walletFromMnemonicSchema = z.object({
 
 export const walletDeriveAddressesSchema = z.object({
   mnemonic: z
-    .string({ required_error: "mnemonic is required" })
+    .string(required("mnemonic"))
     .min(1, "mnemonic must not be empty")
     .describe("BIP-39 mnemonic phrase"),
   count: z
@@ -64,7 +64,7 @@ export const walletActivateSchema = z
 
 export const walletSetConfirmationSchema = z.object({
   enabled: z
-    .boolean({ required_error: "enabled is required" })
+    .boolean(required("enabled"))
     .describe("true to require confirmation for writes, false to execute immediately"),
 });
 
@@ -106,7 +106,7 @@ export const walletInfoOutputSchema = z.object({
 
 export const transactionConfirmSchema = z.object({
   id: z
-    .string({ required_error: "id is required" })
+    .string(required("id"))
     .min(1, "id must not be empty")
     .describe("UUID of the pending operation to confirm"),
 });
@@ -114,7 +114,7 @@ export const transactionConfirmSchema = z.object({
 export const transactionDenySchema = transactionConfirmSchema;
 
 export const transactionSimulateSchema = z.object({
-  chainId: z.number({ required_error: "chainId is required" }).describe("Target chain ID"),
+  chainId: z.number(required("chainId")).describe("Target chain ID"),
   to: addressSchema.describe("Destination contract or recipient address"),
   data: hexSchema.describe("Hex-encoded calldata"),
   value: z.string().optional().describe("Optional native value in wei"),

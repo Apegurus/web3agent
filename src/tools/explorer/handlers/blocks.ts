@@ -1,10 +1,10 @@
 import type { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import {
   normalizeBlockscoutBlock,
   normalizeEtherscanBlockRewards,
 } from "../../../api/explorer/blocks.js";
 import type { EtherscanBlock } from "../../../api/explorer/etherscan/types.js";
+import { zodToJsonSchema } from "../../../utils/json-schema.js";
 import type { ToolDefinition } from "../../register.js";
 import { createToolHandler } from "../../shared/handler-factory.js";
 import {

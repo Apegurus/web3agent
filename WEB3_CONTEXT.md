@@ -4,11 +4,15 @@ All Web3 tools are accessible through a single `web3agent` MCP server entry.
 
 ## Tool Routing Guide
 
-### Blockscout tools (prefix: `blockscout_`)
+### Explorer tools (prefix: `explorer_`)
 
-Indexed blockchain data: address info, token balances, transaction history, NFT metadata, contract ABI, contract source code, ENS resolution, block info. Works on 3000+ chains.
+Indexed blockchain data from Blockscout and Etherscan. Blockscout needs no key and covers addresses, tokens, transactions, blocks, and contracts on the eight networks under Known Limitations. `ETHERSCAN_API_KEY` adds more networks, internal transactions, event logs, NFT transfers, token holders, historical balances, prices, and daily network statistics.
 
-Tools: `blockscout_get_address_info`, `blockscout_get_tokens_by_address`, `blockscout_get_transactions_by_address`, `blockscout_get_token_transfers_by_address`, `blockscout_nft_tokens_by_address`, `blockscout_get_block_info`, `blockscout_get_transaction_info`, `blockscout_get_contract_abi`, `blockscout_inspect_contract_code`, `blockscout_read_contract`, `blockscout_get_block_number`, `blockscout_lookup_token_by_symbol`, `blockscout_get_address_by_ens_name`, `blockscout_get_chains_list`, `blockscout_direct_api_call`
+- Addresses: `explorer_get_address_info`, `explorer_get_tokens_by_address`, `explorer_get_tx_history`, `explorer_get_internal_txs`, `explorer_get_token_transfers`, `explorer_get_nft_inventory`, `explorer_get_nft_transfers`, `explorer_get_address_funded_by`, `explorer_get_historical_balance`, `explorer_get_historical_token_balance`
+- Tokens: `explorer_get_token_info`, `explorer_get_token_supply`, `explorer_get_token_holders`, `explorer_get_top_token_holders`
+- Transactions and blocks: `explorer_get_tx_details`, `explorer_get_tx_receipt`, `explorer_get_tx_execution_status`, `explorer_get_block`, `explorer_get_block_by_timestamp`, `explorer_get_block_rewards`, `explorer_get_blocks_by_validator`
+- Contracts: `explorer_get_contract_abi`, `explorer_get_contract_source`, `explorer_get_contract_code`, `explorer_get_contract_creator`, `explorer_get_event_logs`, `explorer_get_event_logs_by_topics`
+- Prices and network: `explorer_get_native_price`, `explorer_get_historical_price`, `explorer_get_native_supply`, `explorer_get_network_utilization`, `explorer_get_daily_tx_count`, `explorer_get_daily_gas_used`, `explorer_get_daily_new_addresses`, `explorer_get_daily_block_rewards`
 
 ### EVM tools (prefix: `evm_`)
 
@@ -38,15 +42,26 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 - `operation_prepare` — prepare the next external-wallet actions plus opaque `resumeState`
 - `operation_resume` — continue a prepared operation after signatures or transactions complete externally
-- These are the primary MCP tools for browser-wallet flows across Orbs, LI.FI, and GOAT
+- These are the primary MCP tools for browser-wallet flows across Orbs, LI.FI, 0x, and Uniswap v4
 
 ### DeFi tools
 
-**GOAT lookups** (ERC-20 balances and allowances, ENS, DexScreener, Uniswap quotes, plus CoinGecko and 0x prices with an API key):
+**Uniswap v4 positions** (prefix: `uniswap_v4_`):
 
-- Read-only. To send, approve or sign, use the `evm_*` tools. To trade, use Orbs or LI.FI
-- All accept optional `chainId` parameter (defaults to active chain)
-- Uniswap quotes: chains 1, 137, 43114, 8453, 10, 42161, 42220
+- `uniswap_v4_get_deployment`, `uniswap_v4_get_pool`, and `uniswap_v4_get_position` — verified deployment and point-in-time state reads (read-only)
+- `uniswap_v4_get_events` — bounded event pages; callers must provide a finite block range and continue only with the returned cursor
+- `uniswap_v4_calculate_position` — deterministic expected-delta calculation, not a quote or trading strategy
+- `uniswap_v4_calculate` — exact price, liquidity, fee, quote-impact, and lifecycle-delta calculations
+- `uniswap_v4_simulate_operation` — preflight a lifecycle operation before collecting signatures or submitting a transaction (read-only)
+- `uniswap_v4_mint_position`, `uniswap_v4_increase_liquidity`, `uniswap_v4_decrease_liquidity`, `uniswap_v4_collect_fees`, and `uniswap_v4_burn_position` — write operations, confirmation-gated; use `operation_prepare` / `operation_resume` for an external signer
+
+`collect` collects **all fees currently owed by the position at the pinned read state**; it is not a partial-collection, P&L, tax, or accounting endpoint. Uniswap v4 is selected only where web3agent has a verified deployment for the requested chain. A Robinhood same-chain swap uses 0x as its primary provider and may fall back to LI.FI only for a provider-unavailable or no-route outcome; the provider/provenance decision is returned to the caller.
+
+**0x Robinhood swaps** (prefix: `zeroex_`):
+
+- `zeroex_get_quote` — quote a Robinhood same-chain swap through the admitted 0x adapter (read-only)
+- `zeroex_swap` — prepare a confirmation-gated 0x swap and persist immutable execution facts
+- Public same-chain SDK inputs use `slippagePct`; the 0x boundary converts it to integer `slippageBps`, while any LI.FI fallback receives the equivalent percentage/fraction
 
 **LI.FI cross-chain bridging** (prefix: `lifi_`):
 
@@ -58,7 +73,7 @@ Live on-chain state: current balances, contract reads, gas estimation, ENS resol
 
 **Orbs DeFi** (prefix: `orbs_`):
 
-- `orbs_get_quote` — Liquidity Hub aggregated swap quote (chains: 137, 56, 8453, 59144, 81457, 42161)
+- `orbs_get_quote` — Liquidity Hub aggregated swap quote (chains: 137, 56, 146, 8453, 59144, 81457, 42161)
 - `orbs_swap` — execute swap (write, confirmation-gated)
 - `orbs_prepare_swap_intent` — prepare swap quote + EIP-712 payload for an external wallet (read-only)
 - Slippage naming is explicit: quote/swap flows use `slippagePct`; Spot/TWAP/limit order flows use `slippageBps`
@@ -100,6 +115,8 @@ These remain available for compatibility, but new exchange integrations should u
 
 The browser-wallet tools are MCP-compatible, but generic MCP hosts cannot trigger browser wallet popups themselves. Use MCP to prepare, simulate, and resume operations; perform the actual wallet signing in the surrounding app or host integration.
 
+For Uniswap v4, simulation is a recommended point-in-time preflight before a lifecycle execution flow; the runtime does not require proof that it ran. Display the prepared actions and obtain fresh wallet confirmation. A successful simulation cannot guarantee a later inclusion price, liquidity, hook behavior, gas cost, or transaction outcome.
+
 ### Token resolution (prefix: none)
 
 - `resolve_token(symbol, chainId)` — resolve token symbol to contract address and decimals. Uses built-in registry with DexScreener fallback. ALWAYS use this before swaps/bridges.
@@ -108,14 +125,14 @@ The browser-wallet tools are MCP-compatible, but generic MCP hosts cannot trigge
 ### Utilities
 
 - `server_status` — wallet mode, active chain, confirmation setting, backend health
-- `list_supported_chains` — all 17 supported chains with IDs and names
+- `list_supported_chains` — chains with built-in swaps or orders
 
 ### Agentic Economy — x402 Payments (prefix: `x402_`)
 
 HTTP-native stablecoin payments for AI agent services. Use `x402_check_requirements` first to preview cost, then `x402_fetch` to execute.
 
-- `x402_check_requirements` — probe a URL for payment requirements (amount, token, network). Returns null if no payment needed. (read-only)
-- `x402_fetch` — fetch a URL with automatic x402 payment. Shows cost in confirmation before paying. (write, confirmation-gated)
+- `x402_check_requirements` — probe a URL for payment requirements (amount, token, network), or learn that no payment is needed. (read-only)
+- `x402_fetch` — fetch a URL with automatic x402 payment. Shows the cost in the confirmation, then pays at most that amount, in the same token on the same network. Returns an error if the cost can't be checked or none of the offers can be paid. (write, confirmation-gated)
 
 ### Agentic Economy — Job Escrow / ERC-8183 (prefix: `erc8183_`)
 
@@ -167,30 +184,42 @@ On-chain agent identity (ERC-721) and reputation registry. Canonical contracts d
 
 Default chain: **Base (8453)**. Override per-call with `chainId` parameter.
 
-Supported chains:
-| Chain | ID |
-|-------|-----|
-| Ethereum | 1 |
-| Base | 8453 |
-| Arbitrum | 42161 |
-| Optimism | 10 |
-| Polygon | 137 |
-| Linea | 59144 |
-| BSC | 56 |
-| Avalanche | 43114 |
-| zkSync Era | 324 |
-| Scroll | 534352 |
-| Mode | 34443 |
-| Blast | 81457 |
-| Mantle | 5000 |
-| Celo | 42220 |
-| Gnosis | 100 |
-| Sepolia | 11155111 |
-| Base Sepolia | 84532 |
+The `evm_*` tools work on every EVM chain viem knows. Common chains:
+
+| Chain | ID | Built-in swaps or orders |
+|-------|-----|-----|
+| Ethereum | 1 | yes |
+| Base | 8453 | yes |
+| Arbitrum | 42161 | yes |
+| Polygon | 137 | yes |
+| Linea | 59144 | yes |
+| BSC | 56 | yes |
+| Avalanche | 43114 | yes |
+| Sonic | 146 | yes |
+| Blast | 81457 | yes |
+| Robinhood | 4663 | yes |
+| Optimism | 10 | no |
+| zkSync Era | 324 | no |
+| Scroll | 534352 | no |
+| Mode | 34443 | no |
+| Mantle | 5000 | no |
+| Celo | 42220 | no |
+| Gnosis | 100 | no |
+| Sepolia | 11155111 | no |
+| Base Sepolia | 84532 | no |
 
 ## Confirmation Queue
 
-Write operations (swaps, bridges, transfers) are queued by default. Use `transaction_confirm(id)` to execute. Disable with `CONFIRM_WRITES=false`.
+Write operations (swaps, bridges, transfers) are queued by default. Show the user the `summary`, which has the amount and its dollar value, then use `transaction_confirm(id)` to execute. Disable with `CONFIRM_WRITES=false`.
+
+## Spending Limits
+
+Every write is checked against the user's spending limits when it is queued and again when it is confirmed. `policy_get` shows the limits and what is left.
+
+- `POLICY_DENIED` means that a limit is reached. Only the user can change the limits, with the `POLICY_*` variables or `npx web3agent policy set`. Tell them, and don't split the amount to get around a limit.
+- "value unknown" in a summary means that nobody could work out the dollar value, so the limits don't protect the user. Say so before you confirm. With confirmations off, such a write is refused.
+- "but it can take more" means a market buy on an exchange, which has no upper price. With confirmations off it is refused, so use a limit order.
+- `VALUE_UNAVAILABLE` on confirmation means that the price can't be looked up right now. The write keeps waiting, so try again in a minute.
 
 ## Environment Variables
 
@@ -203,14 +232,21 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 | `WALLET_ADDRESS_INDEX`                  | 0                              | HD address index                                                                                                                                                                            |
 | `RPC_URL`                               | —                              | Custom RPC for default chain                                                                                                                                                                |
 | `CONFIRM_WRITES`                        | true                           | Require confirmation for writes                                                                                                                                                             |
+| `CONFIRM_TTL_MINUTES`                   | 30                             | Minutes until a queued write expires                                                                                                                                                        |
+| `POLICY_ENABLED`                        | true                           | Spending limits. `false` turns all of them off                                                                                                                                              |
+| `POLICY_MAX_SINGLE_TX_USD`              | 100                            | Most dollars one write may spend                                                                                                                                                            |
+| `POLICY_MAX_HOURLY_USD`                 | 500                            | Most dollars all writes together may spend in an hour                                                                                                                                       |
+| `POLICY_MAX_DAILY_USD`                  | 2000                           | Most dollars all writes together may spend in 24 hours                                                                                                                                      |
+| `POLICY_MIN_RESERVE_USD`                | 10                             | Dollars that must stay in the wallet in the chain's own coin                                                                                                                                |
+| `POLICY_MAX_X402_USD`                   | 5                              | Most dollars one x402 payment may spend                                                                                                                                                     |
 | `OWS_PASSPHRASE`                        | —                              | Strongly recommended for persisted server-side wallets. Enables the OWS encrypted wallet vault on macOS/Linux when configured and OWS is available; OWS requires at least 12 characters and 16+ mixed characters are recommended. Configure it in each app/service/process that runs web3agent. |
 | `OWS_FORCE_LEGACY`                      | —                              | Set `1` to force legacy filesystem-protected wallet storage instead of OWS                                                                                                                  |
 | `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS` | —                              | Set `1` to allow MCP wallet tools to accept/return private keys or mnemonics visible to the agent                                                                                           |
-| `BLOCKSCOUT_MCP_URL`                    | https://mcp.blockscout.com/mcp | Blockscout MCP endpoint                                                                                                                                                                     |
+| `WEB3AGENT_RESUME_STATE_SECRETS`        | generated key (macOS/Linux)    | Comma-separated secrets of at least 32 characters for Orbs/LI.FI/0x resume-state authentication. The first signs new states; the rest verify states created before rotation. Set the same ring on every replica. On macOS/Linux, an unset value generates a host-local `0600` key at `~/.web3agent/resume-state.key`; Windows requires this variable explicitly. |
 | `ETHERSCAN_API_KEY`                     | —                              | Etherscan API key                                                                                                                                                                           |
 | `LIFI_API_KEY`                          | —                              | LI.Fi API key                                                                                                                                                                               |
-| `ZEROX_API_KEY`                         | —                              | 0x API key (enables 0x plugin)                                                                                                                                                              |
-| `COINGECKO_API_KEY`                     | —                              | CoinGecko API key (enables CoinGecko plugin)                                                                                                                                                |
+| `ZEROX_API_KEY`                         | —                              | 0x API key, required for swaps on Robinhood Chain                                                                                                                                           |
+| `COINGECKO_API_KEY`                     | —                              | Optional CoinGecko Pro API key for higher-rate market data                                                                                                                                  |
 | `CCXT_CONFIG_PATH`                      | —                              | Path to a JSON file of named CCXT exchange accounts used by `ccxt_list_accounts`, `ccxt_private_read`, `ccxt_private_write`, and `ccxt_describe_exchange` when the `account` field is used  |
 | `ACP_PAYMENT_TOKEN`                     | —                              | ERC-20 token address for ACP escrow (defaults to USDC on active chain)                                                                                                                      |
 | `PINATA_JWT`                            | —                              | Pinata JWT for auto-pinning ERC-8004 agent registration JSON to IPFS                                                                                                                        |
@@ -220,6 +256,4 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 ## Known Limitations
 
 - **Blockscout chain coverage**: Blockscout hosted instances support only 8 chains (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era). Other chains (BSC, Linea, Avalanche, Blast, Mantle, Mode) are NOT supported by Blockscout tools.
-- **dSLTP (Stop Loss/Take Profit)**: Not yet available. Feature-gated for future release.
-- **CoinGecko and 0x plugins**: Require API keys (`COINGECKO_API_KEY`, `ZEROX_API_KEY`) to activate.
-- **Spending limits**: The default limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Tell the user. Changing the limits is their decision (see Known limitations in the README).
+- **0x swaps**: Robinhood Chain only, and they require `ZEROX_API_KEY`.

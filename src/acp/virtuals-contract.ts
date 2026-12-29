@@ -192,6 +192,42 @@ export function getAcpRouterAddress(chainId: number): Hex | null {
   return ACP_ROUTER_V2_ADDRESSES[chainId] ?? null;
 }
 
+export async function readAcpJob(
+  publicClient: PublicClient,
+  acpRouterAddress: Hex,
+  jobId: number | bigint
+) {
+  const [
+    id,
+    client,
+    provider,
+    expiredAt,
+    budget,
+    phase,
+    jobMemoCount,
+    evaluatorCount,
+    paymentToken,
+    evaluator,
+  ] = await publicClient.readContract({
+    address: acpRouterAddress,
+    abi: acpRouterV2Abi,
+    functionName: "jobs",
+    args: [BigInt(jobId)],
+  });
+  return {
+    id,
+    client,
+    provider,
+    expiredAt,
+    budget,
+    phase,
+    jobMemoCount,
+    evaluatorCount,
+    paymentToken,
+    evaluator,
+  };
+}
+
 type AcpMemo = {
   id: bigint;
   jobId: bigint;

@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Hex } from "viem";
 
-import { getRequiredApprovals } from "../../api/operations/orbs.js";
+import { addAllowance } from "../../orbs/allowance.js";
 import { getSpotError, isSpotSupported } from "../../orbs/chains.js";
 import { querySpotOrders, submitSpotOrder } from "../../orbs/spot-client.js";
 import {
@@ -10,9 +10,10 @@ import {
   getSpotContracts,
   isTrustedSpotSubmitUrl,
 } from "../../orbs/spot-config.js";
-import { prepareSpotOrder } from "../../orbs/spot-prepare.js";
+import { hasRunOut, prepareSpotOrder } from "../../orbs/spot-prepare.js";
 import { type TwapToSpotParamsResult, twapParamsToSpotParams } from "../../orbs/twap-compat.js";
 import { listOrders } from "../../orbs/twap.js";
+import { NO_SPEND, tokenSpend } from "../../policy/spend.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { splitSignature } from "../../utils/signature.js";
 import { validateInput } from "../../utils/validation.js";
@@ -72,7 +73,6 @@ export async function executeSpotOrderNow(
             : typeof params.slippage === "number"
               ? params.slippage
               : undefined,
-        exactApproval: typeof params.exactApproval === "boolean" ? params.exactApproval : undefined,
       });
       params.fromAmount = spotParams.fromAmount;
       params.fromMaxAmount = spotParams.fromMaxAmount;
@@ -92,7 +92,6 @@ export async function executeSpotOrderNow(
             : typeof params.slippage === "number"
               ? params.slippage
               : undefined,
-        exactApproval: typeof params.exactApproval === "boolean" ? params.exactApproval : undefined,
       });
       params.outputLimit = spotParams.outputLimit;
       if (spotParams.deadline !== undefined) params.deadline = spotParams.deadline;
@@ -122,39 +121,7 @@ export async function executeSpotOrderNow(
       outputTriggerUpper: params.outputTriggerUpper as string | undefined,
       start: params.start as number | undefined,
       deadline: params.deadline as number | undefined,
-      exactApproval: params.exactApproval as boolean | undefined,
     });
-
-    const approvalSteps = await getRequiredApprovals({
-      chainId,
-      fromToken: params.fromToken as string,
-      fromAmount: prepared.approval.amount,
-      account: account.address,
-      mode: "order",
-      exactApproval: params.exactApproval as boolean | undefined,
-    });
-
-    if (approvalSteps.some((s) => s.tx?.data)) {
-      const ctx = buildWriteContext(chainId);
-      if (!isWriteContext(ctx)) return ctx;
-
-      for (const step of approvalSteps) {
-        if (step.tx?.data) {
-          const txHash = await ctx.walletClient.sendTransaction({
-            to: step.tx.to,
-            data: step.tx.data,
-            value: step.tx.value ? BigInt(step.tx.value) : 0n,
-            chain: ctx.chain,
-            account: ctx.account,
-          });
-
-          process.stderr.write(`[orbs-spot] Approval tx sent: ${txHash}\n`);
-          await ctx.publicClient.waitForTransactionReceipt({ hash: txHash });
-          process.stderr.write(`[orbs-spot] Approval tx confirmed: ${txHash}\n`);
-        }
-      }
-    }
-
     if (!account.signTypedData) {
       return formatToolError("WALLET_ERROR", "Active account does not support EIP-712 signing");
     }
@@ -170,6 +137,24 @@ export async function executeSpotOrderNow(
     });
 
     const { v, r, s } = splitSignature(signature);
+
+    // Last, so an order that can't be signed leaves the allowance as it is
+    const { token, spender, amount } = prepared.approval;
+    const { deadline } = prepared.meta;
+    await addAllowance({
+      chainId,
+      account,
+      token: token as Hex,
+      spender: spender as Hex,
+      amount: BigInt(amount),
+      deadline,
+    });
+    if (hasRunOut(deadline)) {
+      return formatToolError(
+        "ORBS_ORDER_ERROR",
+        "The order ran out while its approval was on its way, so it was not sent. Place it again."
+      );
+    }
 
     const result = await submitSpotOrder({
       url: prepared.submit.url,
@@ -198,18 +183,20 @@ export async function executeSpotOrderNow(
 export async function orbsPlaceOrder(params: Record<string, unknown>): Promise<CallToolResult> {
   const v = validateInput(orbsPlaceOrderSchema, params);
   if (!v.success) return v.error;
-  const { fromToken, toToken, fromAmount } = v.data;
+  const { fromToken, toToken, fromAmount, fromMaxAmount } = v.data;
   const chainId = resolveToolChainId(v.data.chainId);
 
   if (!isSpotSupported(chainId)) {
     return formatToolError("CHAIN_NOT_SUPPORTED", getSpotError(chainId));
   }
 
+  const total = fromMaxAmount ? `, up to ${fromMaxAmount} in total` : "";
   return executeWrite({
     toolName: "orbs_place_order",
-    description: `Spot order: ${fromAmount} of ${fromToken} → ${toToken} on chain ${chainId}`,
-    params: { ...v.data } as Record<string, unknown>,
+    description: `Spot order: ${fromAmount} of ${fromToken} → ${toToken}${total} on chain ${chainId}`,
+    params: { ...v.data, chainId },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, fromToken, fromMaxAmount ?? fromAmount),
   });
 }
 
@@ -347,8 +334,9 @@ export async function orbsCancelOrder(params: Record<string, unknown>): Promise<
   return executeWrite({
     toolName: "orbs_cancel_order",
     description: `Cancel Spot order ${v.data.digest} on chain ${chainId}`,
-    params: { ...v.data } as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeSpotCancelNow,
+    spend: NO_SPEND,
   });
 }
 
@@ -379,8 +367,9 @@ export async function orbsPlaceTwap(params: Record<string, unknown>): Promise<Ca
       toToken: v.data.toToken,
       chainId,
       ...spotParams,
-    } as Record<string, unknown>,
+    },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, v.data.fromToken, v.data.fromAmount),
   });
 }
 
@@ -403,7 +392,8 @@ export async function orbsPlaceLimit(params: Record<string, unknown>): Promise<C
       toToken: v.data.toToken,
       chainId,
       ...spotParams,
-    } as Record<string, unknown>,
+    },
     executor: executeSpotOrderNow,
+    spend: tokenSpend(chainId, v.data.fromToken, v.data.fromAmount),
   });
 }

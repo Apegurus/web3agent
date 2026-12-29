@@ -1,17 +1,24 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
-import { getConfig } from "../../config/env.js";
-import { resolvePolicy } from "../../policy/config.js";
+import type { PaymentRequired } from "@x402/fetch";
+import { getChainById } from "../../chains/registry.js";
+import { tokenSpend } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
-import { estimateTokenUsd } from "../../tokens/pricing.js";
-import { lookupTokenByAddress } from "../../tokens/registry.js";
 import type { ToolDefinition } from "../../tools/register.js";
-import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import {
+  formatToolError,
+  formatToolErrorFromUnknown,
+  formatToolResponse,
+} from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { executeWrite } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";
-import { getWalletState } from "../../wallet/persistence.js";
-import { createX402Client, probePaymentRequirements } from "../../x402/client.js";
+import {
+  type X402ApprovedPayment,
+  createX402Client,
+  probePaymentRequirements,
+} from "../../x402/client.js";
+import { x402ApprovedPaymentSchema, x402PayableOfferSchema } from "../../x402/schemas.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import {
   x402CheckRequirementsSchema,
@@ -35,19 +42,35 @@ const x402CheckRequirements = createToolHandler(
   "X402_ERROR"
 );
 
+/** Returns the first offer that x402 can pay from this wallet. */
+function findPayableOffer(requirements: PaymentRequired): X402ApprovedPayment | undefined {
+  const { x402Version, accepts } = requirements;
+  // The client pays version 2 only, and x402 fails on a list with an empty entry
+  if (x402Version !== 2 || !Array.isArray(accepts) || !accepts.every(Boolean)) return undefined;
+  for (const offer of accepts) {
+    const payable = x402PayableOfferSchema.safeParse(offer).data;
+    if (payable && getChainById(getPaymentChainId(payable))) {
+      return x402ApprovedPaymentSchema.parse(payable);
+    }
+  }
+  return undefined;
+}
+
+function getPaymentChainId(payment: X402ApprovedPayment): number {
+  return Number(payment.network.split(":")[1]);
+}
+
 async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResult> {
   const v = validateInput(x402FetchSchema, params);
   if (!v.success) return v.error;
-  const { url, method, headers } = v.data;
+  const { url, method, headers, body } = v.data;
 
-  let paymentDescription: string;
-  let paymentChainId: number | null = null;
   try {
     const { requirements, probeResponse } = await probePaymentRequirements(
       url,
       method,
       headers,
-      v.data.body
+      body
     );
     if (!requirements) {
       const responseText = await probeResponse.text();
@@ -58,61 +81,45 @@ async function x402Fetch(params: Record<string, unknown>): Promise<CallToolResul
         paymentMade: false,
       });
     }
-    const firstAccept = requirements.accepts?.[0];
-    const amount = firstAccept?.amount ?? "unknown";
-    const network = firstAccept?.network ?? "unknown network";
-    paymentDescription = `Pay ${amount} on ${network} to access ${url}`;
 
-    // Estimate USD value from x402 payment requirements.
-    // amount is in the payment token's smallest units (e.g., 1000000 = 1 USDC).
-    // asset is the token contract address, network is CAIP-2 format "eip155:{chainId}".
-    const asset = firstAccept?.asset;
-    const networkStr = firstAccept?.network;
-    const rawChainId = typeof networkStr === "string" ? Number(networkStr.split(":")[1]) : null;
-    paymentChainId =
-      typeof rawChainId === "number" && Number.isFinite(rawChainId) ? rawChainId : null;
-
-    if (typeof amount === "string" && typeof asset === "string" && paymentChainId) {
-      const entry = lookupTokenByAddress(asset, paymentChainId);
-      const decimals = entry?.decimals ?? 18;
-      const quotedUsd = await estimateTokenUsd(asset, paymentChainId, amount, decimals);
-
-      if (quotedUsd !== null && quotedUsd > 0) {
-        const policy = resolvePolicy(getConfig());
-        if (policy.enabled && quotedUsd > policy.maxX402PaymentUsd) {
-          return formatToolError(
-            "POLICY_DENIED",
-            `x402 quoted payment $${quotedUsd.toFixed(2)} exceeds x402 limit of $${policy.maxX402PaymentUsd.toFixed(2)}`
-          );
-        }
-      }
+    const approvedPayment = findPayableOffer(requirements);
+    if (!approvedPayment) {
+      return formatToolError(
+        "X402_NO_PAYABLE_OFFER",
+        `${url} asks for a payment that web3agent can't make. It pays exact token amounts on supported EVM chains with x402 version 2. x402_check_requirements shows the offers.`
+      );
     }
-  } catch (e: unknown) {
-    paymentDescription = `Fetch ${url} (may require payment)`;
-  }
 
-  return executeWrite({
-    toolName: "x402_fetch",
-    description: paymentDescription,
-    params: toExecutorParams(x402FetchExecutorSchema.parse({ ...v.data, paymentChainId })),
-    executor: executeFetchNow,
-    riskLevel: "financial",
-  });
+    const { network, asset, amount } = approvedPayment;
+    const chainId = getPaymentChainId(approvedPayment);
+    return await executeWrite({
+      toolName: "x402_fetch",
+      // An encoded URL can't pass for a part of the sentence
+      description: `Pay ${amount} units of ${asset} on ${network} to access ${new URL(url).href}`,
+      params: toExecutorParams(x402FetchExecutorSchema.parse({ ...v.data, approvedPayment })),
+      executor: executeFetchNow,
+      spend: tokenSpend(chainId, asset, amount),
+    });
+  } catch (e: unknown) {
+    return formatToolErrorFromUnknown("X402_FETCH_ERROR", e);
+  }
 }
 
 async function executeFetchNow(params: Record<string, unknown>): Promise<CallToolResult> {
-  try {
-    const {
-      url,
-      method = "GET",
-      body,
-      headers,
-      paymentChainId,
-    } = x402FetchExecutorSchema.parse(params);
+  const parsed = x402FetchExecutorSchema.safeParse(params);
+  if (!parsed.success) {
+    return formatToolError(
+      "X402_FETCH_ERROR",
+      "This request does not record which payment was approved, so nothing was paid. Call x402_fetch again."
+    );
+  }
 
-    const walletState = getWalletState();
-    const chainId = paymentChainId ?? walletState.chainId ?? 8453;
-    const { fetchWithPayment } = createX402Client(chainId);
+  try {
+    const { url, method = "GET", body, headers, approvedPayment } = parsed.data;
+    const { fetchWithPayment } = createX402Client(
+      getPaymentChainId(approvedPayment),
+      approvedPayment
+    );
 
     const response = await fetchWithPayment(url, {
       method,

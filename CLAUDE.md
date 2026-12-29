@@ -9,7 +9,7 @@ pnpm run lint          # Biome check
 pnpm run lint:fix      # Biome auto-fix
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsup (ESM + DTS)
-pnpm test              # vitest run (580+ tests)
+pnpm test              # vitest run (2,200+ tests)
 pnpm test -- --run tests/path/file.test.ts  # single test file
 ```
 
@@ -49,7 +49,7 @@ This package serves **two audiences** and every feature must work for both:
 - Export the function, schemas, and types from `src/index.ts`
 - Verify with `pnpm run build` — the DTS output in `dist/index.d.ts` is the public API contract
 
-**Never remove a public export without checking downstream consumers.** Search the monorepo (`/Users/ignacioblitzer/Develop/defizoo/web3agent/`) for imports of any function you're removing.
+**Never remove a public export without checking downstream consumers.** Search this repo (`packages/`, `examples/`, `templates/`) and the projects that use web3agent for imports of any function you're removing.
 
 ## Tool Schemas
 
@@ -63,7 +63,7 @@ This package serves **two audiences** and every feature must work for both:
 
 - **Tool errors** — use `formatToolError(code, message)` and `formatToolErrorFromUnknown(code, error)` from `src/utils/errors.ts`.
 - **Read-only tools** — use `createToolHandler` from `src/tools/shared/handler-factory.ts` (wraps validation + try-catch + response formatting).
-- **Write operations** — `executeWrite()` → confirmation queue → executor using `buildWriteContext()` from `src/tools/shared/write-context.ts`.
+- **Write operations** — `executeWrite()` → spending limits → confirmation queue → executor using `buildWriteContext()` from `src/tools/shared/write-context.ts`. Every write declares its `spend` (`src/policy/spend.ts`).
 - **Tool handlers** return `CallToolResult` with structured `{ ok, data }` or `{ ok: false, error: { code, message } }` envelopes.
 
 ## Single Source of Truth
@@ -77,7 +77,9 @@ Never duplicate utility functions. Canonical locations:
 | `buildWriteContext`, `isWriteContext`                                 | `src/tools/shared/write-context.ts`   |
 | `createToolHandler`                                                   | `src/tools/shared/handler-factory.ts` |
 | `validateInput`, `validateAddress`                                    | `src/utils/validation.ts`             |
+| `zodToJsonSchema`                                                     | `src/utils/json-schema.ts`            |
 | `executeWrite`                                                        | `src/utils/write.ts`                  |
+| `tokenSpend`, `NO_SPEND`, `UNKNOWN_SPEND`                             | `src/policy/spend.ts`                 |
 | Chain registry                                                        | `src/chains/registry.ts`              |
 | Wallet state                                                          | `src/wallet/persistence.ts`           |
 | `ttlCache`, `clearCache`                                              | `src/tools/shared/cache.ts`           |
@@ -91,11 +93,12 @@ Never duplicate utility functions. Canonical locations:
 - `wallet_deactivate` is session-local/read-only only. `wallet_delete` is the destructive permanent removal path and remains confirmation-gated.
 - Never log or expose wallet secrets. `wallet_info`/`getWalletInfo()` report backend type, effective vault path, wallet mode, chain, address, and fallback reason only; read-only addresses can be ephemeral/non-persistent.
 - MCP tools that accept or return secrets are disabled by default unless `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS=1` is set. Prefer the local TTY-only `web3agent wallet ...` commands for secret generation/import.
-- OWS encrypts at rest but runs inside the trusted host process. Raw-key export for subprocess compatibility and non-default mnemonic derivation may decrypt/export secrets in-process; never return or log those values.
+- OWS encrypts at rest but runs inside the trusted host process. Non-default mnemonic derivation may decrypt/export the mnemonic in-process; never return or log it.
 
 ## Testing
 
 - Vitest with `tests/` mirroring `src/` structure
+- Every test file has its own empty home and temp folder, except those that run pnpm or npm (`tests/setup.ts`)
 - Mock external dependencies (SDK calls, network, filesystem)
 - Test both success and error paths
 - All new modules must have corresponding test files

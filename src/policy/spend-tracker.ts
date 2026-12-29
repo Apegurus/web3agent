@@ -41,6 +41,7 @@ export function reserveSpend(
   return id;
 }
 
+/** The log is saved in the background, so a crash right after this loses the newest record. */
 export function commitReservation(id: number): void {
   const record = pendingReservations.get(id);
   if (!record) return;
@@ -71,26 +72,6 @@ function schedulePersist(): void {
       persistScheduled = false;
       process.stderr.write(`[policy] Failed to persist spend log: ${e}\n`);
     });
-}
-
-// recordSpend is synchronous for fast dispatch; persistence is async fire-and-forget.
-// If the process crashes between push() and persist completing, recent spend is lost.
-// Accepted tradeoff: policy may under-enforce briefly after a crash, but won't over-enforce.
-export function recordSpend(toolName: string, estimatedUsd: number, walletAddress?: string): void {
-  if (!Number.isFinite(estimatedUsd) || estimatedUsd < 0) {
-    process.stderr.write(
-      `[policy] Refusing to record invalid spend (${estimatedUsd}) for ${toolName}: must be a finite non-negative number. This indicates a caller bug — spend limits depend on valid values.\n`
-    );
-    return;
-  }
-  records.push({
-    timestamp: new Date().toISOString(),
-    toolName,
-    estimatedUsd,
-    walletAddress,
-  });
-  pruneOldRecords();
-  schedulePersist();
 }
 
 export function getSpendWindow(): SpendWindow {

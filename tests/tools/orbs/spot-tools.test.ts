@@ -143,7 +143,7 @@ describe("orbs_place_order", () => {
     expect(result.isError).toBe(true);
     const parsed = parseResult(result);
     expect(parsed.error).toBe("CHAIN_NOT_SUPPORTED");
-  }, 15000);
+  });
 
   it("validates required fields (missing fromToken)", async () => {
     const { getOrbsToolDefinitions } = await import("../../../src/tools/orbs/index.js");

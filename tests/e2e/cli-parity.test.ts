@@ -5,18 +5,9 @@ const runtimeState = vi.hoisted(() => ({
   runtimeFactory: vi.fn(),
 }));
 
-const policyState = vi.hoisted(() => ({
-  evaluatePolicy: vi.fn().mockReturnValue({ action: "allow", reasonCode: "ALLOWED" }),
-  extractEstimatedUsd: vi.fn().mockResolvedValue(null),
-  getCachedBalanceUsd: vi.fn().mockReturnValue(125),
-  refreshBalanceUsd: vi.fn().mockResolvedValue(125),
-  reserveSpend: vi.fn().mockReturnValue(0),
-  commitReservation: vi.fn(),
-  releaseReservation: vi.fn(),
-  recordSpend: vi.fn(),
-}));
-
 vi.mock("@lifi/sdk", () => ({
+  ChainType: {},
+  config: { setChains: vi.fn() },
   createConfig: vi.fn(),
   EVM: vi.fn().mockReturnValue({}),
   convertQuoteToRoute: vi.fn((quote) => ({ steps: [quote] })),
@@ -29,18 +20,18 @@ vi.mock("@lifi/sdk", () => ({
     action: {
       fromChainId: 1,
       toChainId: 8453,
-      fromToken: { symbol: "ETH" },
-      toToken: { symbol: "ETH" },
-      fromAmount: "1e18",
+      fromToken: { address: "0x0000000000000000000000000000000000000000", symbol: "ETH" },
+      toToken: { address: "0x0000000000000000000000000000000000000000", symbol: "ETH" },
+      fromAmount: "1000000000000000000",
     },
     estimate: {
       tool: "connext",
-      fromAmount: "1e18",
+      fromAmount: "1000000000000000000",
       fromAmountUSD: "3000",
-      toAmount: "1e18",
+      toAmount: "1000000000000000000",
       toAmountUSD: "2990",
-      toAmountMin: "0.99e18",
-      approvalAddress: "0x0",
+      toAmountMin: "990000000000000000",
+      approvalAddress: "0x2222222222222222222222222222222222222222",
       executionDuration: 300,
       gasCosts: [
         {
@@ -55,6 +46,12 @@ vi.mock("@lifi/sdk", () => ({
       ],
     },
     includedSteps: [],
+    transactionRequest: {
+      chainId: 1,
+      data: "0xabcdef",
+      to: "0x2222222222222222222222222222222222222222",
+      value: "1000000000000000000",
+    },
   }),
   executeRoute: vi.fn().mockResolvedValue(undefined),
 }));
@@ -65,7 +62,23 @@ vi.mock("../../src/wallet/persistence.js", () => ({
     address: "0x1234567890123456789012345678901234567890",
     chainId: 1,
   }),
-  getActiveAccount: vi.fn().mockReturnValue({}),
+  getActiveAccount: vi.fn().mockReturnValue({
+    address: "0x1234567890123456789012345678901234567890",
+  }),
+}));
+
+vi.mock("../../src/config/wallet-factory.js", () => ({
+  createWalletClientForChain: vi.fn().mockReturnValue({
+    sendTransaction: vi
+      .fn()
+      .mockResolvedValue("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+  }),
+}));
+
+vi.mock("../../src/operations/chain-access.js", () => ({
+  createPublicClientForRuntimeChain: vi.fn().mockReturnValue({
+    waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: "success" }),
+  }),
 }));
 
 vi.mock("../../src/wallet/confirmation.js", async (importOriginal) => {
@@ -89,28 +102,13 @@ vi.mock("../../src/config/env.js", () => ({
   tryGetConfig: vi.fn().mockReturnValue({ lifiApiKey: undefined }),
 }));
 
-vi.mock("../../src/policy/config.js", () => ({
-  resolvePolicy: vi.fn().mockReturnValue({}),
+vi.mock("../../src/tokens/pricing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/tokens/pricing.js")>()),
+  getTokenPriceUsd: async () => 50,
 }));
 
-vi.mock("../../src/policy/engine.js", () => ({
-  evaluatePolicy: (...args: unknown[]) => policyState.evaluatePolicy(...args),
-}));
-
-vi.mock("../../src/policy/extract-usd.js", () => ({
-  extractEstimatedUsd: (...args: unknown[]) => policyState.extractEstimatedUsd(...args),
-}));
-
-vi.mock("../../src/policy/spend-tracker.js", () => ({
-  reserveSpend: (...args: unknown[]) => policyState.reserveSpend(...args),
-  commitReservation: (...args: unknown[]) => policyState.commitReservation(...args),
-  releaseReservation: (...args: unknown[]) => policyState.releaseReservation(...args),
-  recordSpend: (...args: unknown[]) => policyState.recordSpend(...args),
-}));
-
-vi.mock("../../src/policy/balance-cache.js", () => ({
-  getCachedBalanceUsd: (...args: unknown[]) => policyState.getCachedBalanceUsd(...args),
-  refreshBalanceUsd: (...args: unknown[]) => policyState.refreshBalanceUsd(...args),
+vi.mock("../../src/evm/services.js", () => ({
+  getPublicClientCached: () => ({ getBalance: async () => 10n * 10n ** 18n }),
 }));
 
 vi.mock("../../src/cli/runtime.js", () => ({
@@ -184,10 +182,6 @@ describe("cli parity flow", () => {
     runtimeState.runtimeFactory.mockImplementation(() => {
       throw new Error("runtimeFactory not initialized");
     });
-    policyState.evaluatePolicy.mockReturnValue({ action: "allow", reasonCode: "ALLOWED" });
-    policyState.extractEstimatedUsd.mockResolvedValue(null);
-    policyState.getCachedBalanceUsd.mockReturnValue(125);
-    policyState.refreshBalanceUsd.mockResolvedValue(125);
   });
 
   it("returns pending_confirmation for `tool call lifi_execute_bridge --input ... --json`", async () => {
@@ -218,6 +212,9 @@ describe("cli parity flow", () => {
     if (!runtimeQueued.ok) {
       throw new Error("Expected queued runtime bridge invocation to succeed");
     }
+    if (!isQueuedResult(runtimeQueued.data)) {
+      throw new Error("Expected queued runtime bridge data");
+    }
 
     const cliQueued = await invokeCliTool("lifi_execute_bridge", bridgeInput());
     const cliConfirmed = await invokeCliTool("transaction_confirm", { id: cliQueued.data.id });
@@ -227,3 +224,13 @@ describe("cli parity flow", () => {
     expect(cliConfirmed.data).toEqual(runtimeConfirmed);
   });
 });
+
+function isQueuedResult(value: unknown): value is { readonly id: string; readonly status: string } {
+  if (!value || typeof value !== "object") return false;
+  return (
+    "id" in value &&
+    typeof value.id === "string" &&
+    "status" in value &&
+    typeof value.status === "string"
+  );
+}

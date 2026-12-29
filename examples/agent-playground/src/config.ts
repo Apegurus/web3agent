@@ -1,6 +1,6 @@
 import { anthropic, createAnthropic } from "@ai-sdk/anthropic";
 import { openai } from "@ai-sdk/openai";
-import type { LanguageModelV1 } from "ai";
+import type { LanguageModel } from "ai";
 
 const ENV_KEYS: Record<string, string> = {
   anthropic: "ANTHROPIC_API_KEY",
@@ -8,20 +8,19 @@ const ENV_KEYS: Record<string, string> = {
   kimi: "KIMI_API_KEY",
 };
 
-const providers: Record<string, { defaultModel: string; create: (id: string) => LanguageModelV1 }> =
-  {
-    anthropic: { defaultModel: "claude-sonnet-4-6", create: (id) => anthropic(id) },
-    openai: { defaultModel: "gpt-5-mini", create: (id) => openai(id) },
-    // Kimi's coding API is Anthropic-compatible — uses the same message format
-    kimi: {
-      defaultModel: "kimi-for-coding",
-      create: (id) =>
-        createAnthropic({
-          baseURL: "https://api.kimi.com/coding/v1",
-          apiKey: process.env.KIMI_API_KEY ?? "",
-        })(id),
-    },
-  };
+const providers: Record<string, { defaultModel: string; create: (id: string) => LanguageModel }> = {
+  anthropic: { defaultModel: "claude-sonnet-5-6", create: (id) => anthropic(id) },
+  openai: { defaultModel: "gpt-6.1-terra", create: (id) => openai(id) },
+  // Kimi's coding API is Anthropic-compatible — uses the same message format
+  kimi: {
+    defaultModel: "kimi-for-coding",
+    create: (id) =>
+      createAnthropic({
+        baseURL: "https://api.kimi.com/coding/v1",
+        apiKey: process.env.KIMI_API_KEY ?? "",
+      })(id),
+  },
+};
 
 export function loadConfig() {
   const name = process.env.AI_PROVIDER ?? "anthropic";
