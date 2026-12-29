@@ -5,6 +5,8 @@ import { parseEnv } from "../../src/config/env.js";
 import { getTransportForChain } from "../../src/config/wallet-factory.js";
 
 const KEY = "made-up-key";
+const UNREACHABLE = new TypeError("fetch failed");
+UNREACHABLE.cause = UNREACHABLE;
 const fetchMock = vi.fn<typeof fetch>();
 
 function askServer(address: string) {
@@ -48,7 +50,7 @@ describe("the address of a private server", () => {
   it.each<[string, () => Promise<Response>]>([
     ["refuses", async () => new Response("no", { status: 401 })],
     ["sends an error", async () => Response.json({ error: { code: -32611, message: "no" } })],
-    ["can't be reached", () => Promise.reject(new TypeError("fetch failed"))],
+    ["can't be reached", () => Promise.reject(UNREACHABLE)],
   ])("stays out of the error when the server %s", async (_case, answer) => {
     fetchMock.mockImplementation(answer);
     for (const address of [`https://rpc.example/v2/${KEY}`, `https://user:${KEY}@rpc.example`]) {
@@ -59,20 +61,25 @@ describe("the address of a private server", () => {
   });
 
   it.each<[string, (text: string) => Response]>([
-    ["page", (text) => new Response(text, { status: 404 })],
+    ["page", (text) => new Response(text, { status: 404, headers: { "Content-Location": text } })],
     ["error", (text) => Response.json({ error: { code: -32611, message: text, data: { text } } })],
   ])("stays out of a server's %s that repeats it", async (_case, answer) => {
-    const login = btoa(`user:${KEY}`);
-    fetchMock.mockImplementation(async () =>
-      answer(`No project on v2/${KEY}, ${KEY}%2F2, ${KEY}/2 or ${login}`)
-    );
-    const address = `https://user:${KEY}@rpc.example/v2/${KEY}?token=${KEY}%2F2`;
+    const repeated = {
+      part: `v2/${KEY}`,
+      cutOff: KEY.slice(0, 9),
+      withSeparators: "x/y=z+w%2F1",
+      decoded: "x/y=z w/1",
+      login: btoa(`user:${KEY}`),
+    };
+    const texts = Object.values(repeated);
+    fetchMock.mockImplementation(async () => answer(`No v2 for ${texts.join(", ")}.`));
+    const address = `https://user:${KEY}@rpc.example/v2/${KEY}?token=x/y=z+w%2F1`;
     const error = await askServer(address).catch((e: unknown) => e);
     expect(error).toMatchObject({
-      details: expect.stringContaining("No project on v2/***, ***, *** or ***"),
+      details: expect.stringContaining("No v2 for ***, ***, ***, ***, ***."),
     });
-    expect(inspect(error)).not.toContain(KEY);
-    expect(inspect(error)).not.toContain(login);
+    const everything = inspect(error, { depth: 9 });
+    for (const text of texts) expect(everything).not.toContain(text);
   });
 
   it.each([

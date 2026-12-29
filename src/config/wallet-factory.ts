@@ -20,21 +20,42 @@ function decode(part: string): string {
   }
 }
 
+/** Every piece of these texts that is as long as the shortest key. Longer keys consist of several. */
+function getPieces(texts: string[]): Set<string> {
+  const pieces = new Set<string>();
+  for (const text of texts) {
+    for (let end = SHORTEST_KEY; end <= text.length; end++) {
+      pieces.add(text.slice(end - SHORTEST_KEY, end));
+    }
+  }
+  return pieces;
+}
+
+function hidePieces(text: string, pieces: Set<string>): string {
+  let result = "";
+  let hiddenUntil = 0;
+  for (let start = 0; start < text.length; start++) {
+    if (!pieces.has(text.slice(start, start + SHORTEST_KEY))) continue;
+    if (start >= hiddenUntil) result += `${text.slice(hiddenUntil, start)}***`;
+    hiddenUntil = start + SHORTEST_KEY;
+  }
+  return result + text.slice(hiddenUntil);
+}
+
 /** Takes keys out of an error, its causes, and the answer of the server that they contain. */
-function hideKeys(error: unknown, keys: string[]): void {
-  if (typeof error !== "object" || error === null) return;
-  const fields =
-    error instanceof Error
-      ? ["message", "stack", "shortMessage", "details", "data", "cause"]
-      : Object.keys(error);
+function hideKeys(error: unknown, pieces: Set<string>, seen = new Set<unknown>()): void {
+  if (typeof error !== "object" || error === null || seen.has(error)) return;
+  seen.add(error);
+  let fields = Object.keys(error);
+  if (error instanceof Error) {
+    fields = ["message", "stack", "shortMessage", "details", "data", "cause"];
+    // They can repeat the address too, and only viem needed them
+    Reflect.deleteProperty(error, "headers");
+  }
   for (const field of fields) {
     const value: unknown = Reflect.get(error, field);
-    if (typeof value === "string") {
-      const text = keys.reduce((rest, key) => rest.replaceAll(key, "***"), value);
-      Reflect.set(error, field, text);
-    } else {
-      hideKeys(value, keys);
-    }
+    if (typeof value === "string") Reflect.set(error, field, hidePieces(value, pieces));
+    else hideKeys(value, pieces, seen);
   }
 }
 
@@ -51,10 +72,13 @@ function connectTo(address: string): HttpTransport {
 
   const url = new URL(address);
   const login = Buffer.from(`${decode(url.username)}:${decode(url.password)}`).toString("base64");
-  const parts = [url.username, url.password, ...`${url.pathname}${url.search}`.split(/[/?&=]/)];
-  const keys = [login, ...parts, ...parts.map(decode)]
-    .filter((part) => part.length >= SHORTEST_KEY)
-    .sort((a, b) => b.length - a.length);
+  const path = `${url.pathname}${url.search}`;
+  const texts = [login, url.username, url.password, path, path.replaceAll("+", " ")];
+  // The server can repeat the address as it is, or decoded
+  const pieces = getPieces([
+    ...texts,
+    ...texts.map((text) => text.replace(/(%[\da-f]{2})+/gi, decode)),
+  ]);
   const hasLogin = Boolean(url.username || url.password);
   url.username = "";
   url.password = "";
@@ -69,7 +93,7 @@ function connectTo(address: string): HttpTransport {
       try {
         return await connection.request(...question);
       } catch (error: unknown) {
-        hideKeys(error, keys);
+        hideKeys(error, pieces);
         throw error;
       }
     };
