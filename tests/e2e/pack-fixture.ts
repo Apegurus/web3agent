@@ -1,8 +1,8 @@
 import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureBuild, fillOnce } from "../global-setup.js";
-import { withPackLock } from "./pack-mutex.js";
+import { inject } from "vitest";
+import { doOnce, withBuiltArtifacts } from "../global-setup.js";
 
 const ROOT = process.cwd();
 
@@ -21,9 +21,10 @@ function readPackageJson(path: string): PackageJson {
 
 export function ensurePackedTarballs(): PackedTarballs {
   const createRoot = join(ROOT, "packages", "create-web3agent");
-  ensureBuild();
-  const packs = withPackLock(() =>
-    fillOnce(ROOT, "packs", (folder) => {
+  const folder = join(inject("runFolder"), "packs");
+  withBuiltArtifacts(() =>
+    doOnce(ROOT, "packs", () => {
+      mkdirSync(folder, { recursive: true });
       for (const cwd of [ROOT, createRoot]) {
         execSync(`pnpm pack --pack-destination ${folder}`, { cwd, stdio: "inherit" });
       }
@@ -33,7 +34,7 @@ export function ensurePackedTarballs(): PackedTarballs {
   const { version: createVersion } = readPackageJson(join(createRoot, "package.json"));
 
   return {
-    rootTarball: join(packs, `web3agent-${rootVersion}.tgz`),
-    createTarball: join(packs, `create-web3agent-${createVersion}.tgz`),
+    rootTarball: join(folder, `web3agent-${rootVersion}.tgz`),
+    createTarball: join(folder, `create-web3agent-${createVersion}.tgz`),
   };
 }

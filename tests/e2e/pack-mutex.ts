@@ -30,7 +30,7 @@ const TIMEOUT_MS = 15 * 60 * 1000;
 const POLL_MS = 100;
 const STALE_MS = 30 * 60 * 1000;
 
-export function getPackWorkDir(): string {
+function getPackWorkDir(): string {
   const uid = typeof process.getuid === "function" ? process.getuid() : "user";
   const lockDir = join(tmpdir(), `web3agent-pack-${uid}`);
   mkdirSync(lockDir, { recursive: true, mode: 0o700 });
