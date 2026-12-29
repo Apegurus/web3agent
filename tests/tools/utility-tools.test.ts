@@ -28,14 +28,7 @@ vi.mock("../../src/chains/registry.js", () => ({
 }));
 
 vi.mock("../../src/orbs/chains.js", () => ({
-  LIQUIDITY_HUB_CHAINS: [1, 8453],
-}));
-
-vi.mock("../../src/goat/dispatch.js", () => ({
-  RESTRICTED_PLUGIN_CHAINS: {
-    uniswap: [1, 8453],
-    dexscreener: [8453],
-  },
+  ORBS_CHAIN_IDS: [1, 8453],
 }));
 
 vi.mock("../../src/config/env.js", () => ({
@@ -59,7 +52,6 @@ describe("utility tool handlers", () => {
     blockscout: { name: "blockscout", status: "ok" as const },
     etherscan: { name: "etherscan", status: "ok" as const },
     evm: { name: "evm", status: "ok" as const },
-    goat: { name: "goat", status: "ok" as const },
     lifi: { name: "lifi", status: "ok" as const },
     orbs: { name: "orbs", status: "ok" as const },
     ccxt: { name: "ccxt", status: "ok" as const },
@@ -109,7 +101,6 @@ describe("utility tool handlers", () => {
       blockscout: "ok",
       etherscan: "degraded",
       evm: "ok",
-      goat: "ok",
       lifi: "unavailable",
       orbs: "not_configured",
       ccxt: "ok",

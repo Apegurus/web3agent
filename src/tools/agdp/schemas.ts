@@ -11,7 +11,10 @@ export const agdpGetOfferingSchema = z.object({
 
 export const agdpHireAgentSchema = z.object({
   offeringId: z.union([z.number(), z.string()]).describe("Agent ID to hire"),
-  serviceRequirements: z.record(z.unknown()).optional().describe("Service requirements"),
+  serviceRequirements: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Service requirements"),
 });
 
 export const agdpGetMyJobsSchema = z.object({

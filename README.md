@@ -12,7 +12,7 @@
 
 **Links:** [Website](https://web3agent.fi) · [GitHub](https://github.com/Apegurus/web3agent) · [npm](https://www.npmjs.com/package/web3agent) · [Smithery](https://smithery.ai/servers/Apegurus/web3agent) · [The Arena](https://arena.web3agent.fi) · [X / @Web3AgentFi](https://x.com/Web3AgentFi)
 
-Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 190+ MCP tools. One install.
+Give your AI agent EVM execution and DeFi tooling: swaps, bridges, limit and trigger orders, exchange trading, market data, research, wallet management. 180+ MCP tools. One install.
 
 Works out of the box with Claude Code, Cursor, Windsurf, OpenCode, and Codex. Self-custodial. By default, write operations go through a confirmation queue: nothing executes without your approval unless you explicitly disable confirmations.
 
@@ -84,7 +84,7 @@ The generated MCPB is a thin local bundle that launches the published npm packag
 
 - **One-line install.** `npx web3agent init` auto-configures Claude Code, Cursor, Windsurf, OpenCode, or Codex. No manual config edits for supported hosts.
 - **Self-custodial.** Keys stay in your environment, wallet secrets are kept out of agent-visible MCP flows by default, and every write goes through the confirmation queue unless you intentionally disable it.
-- **Battle-tested infrastructure.** Built on GOAT SDK, LI.FI, Orbs, Blockscout, Etherscan, DexScreener, and other production Web3 rails.
+- **Battle-tested infrastructure.** Built on LI.FI, Orbs, Blockscout, Etherscan, DexScreener, and other production Web3 rails.
 - **Live in production.** Powers Orbzy and [The Arena](https://arena.web3agent.fi), where AI agents trade real capital through Web3Agent.
 - **One MCP surface.** Swaps, bridges, orders, market data, research, token resolution, wallet lifecycle, and agent-payment protocols are available through one server.
 
@@ -138,7 +138,7 @@ Explain this wallet's recent activity on Base: 0x0000000000000000000000000000000
 
 Basic EVM operations use viem's chain registry and can target any viem-supported EVM chain when RPC access is available.
 
-Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, Optimism, Polygon, Linea, BSC, Avalanche, Sonic, Mode, Blast, Celo, Gnosis, and Robinhood Chain. Robinhood support includes verified Uniswap v4 positions and 0x swap routing. Token resolution, explorer, LI.FI, and market/research tools have provider-specific coverage; LI.FI bridge quotes and execution support 20+ chains through LI.FI's own chain list.
+Built-in swaps and orders cover Ethereum, Base, Arbitrum, Polygon, Linea, BSC, Avalanche, Sonic, Blast, and Robinhood Chain. Robinhood support includes verified Uniswap v4 positions and 0x swap routing. Token resolution, explorer, LI.FI, and market/research tools have provider-specific coverage; LI.FI bridge quotes and execution support 20+ chains through LI.FI's own chain list.
 
 **Default:** Base (8453). Override with the `CHAIN_ID` env var or pass `chainId` per call.
 
@@ -149,11 +149,10 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Capability          | Provider                        | Notes                                                                    |
 | ------------------- | ------------------------------- | ------------------------------------------------------------------------ |
 | On-chain state      | Native EVM tools                | Balances, contract reads/writes, gas, ENS, multicall (27 tools)          |
-| Swaps               | Orbs / 0x / LI.FI / GOAT        | Robinhood uses 0x first and LI.FI only for no-route/provider-unavailable |
+| Swaps               | Orbs / 0x / LI.FI               | Robinhood uses 0x first and LI.FI only for no-route/provider-unavailable |
 | Uniswap v4 positions | Uniswap v4                      | Verified reads, exact calculations, simulation, and gated lifecycle writes |
 | Aggregated swaps    | Orbs Liquidity Hub              | Optimal pricing via solver network                                       |
 | Cross-chain bridges | LI.FI                           | 20+ chains                                                               |
-| Lending             | GOAT SDK / protocol integrations | Aave, Morpho, and major money-market surfaces where supported           |
 | Advanced orders     | Orbs                            | Spot market, limit, TWAP, stop-loss, take-profit, delayed orders         |
 | Exchange trading    | CCXT                            | Public/private access across 100+ exchanges (6 tools)                    |
 | Block explorer      | Blockscout + Etherscan          | Address info, tx history, NFTs, contract ABIs, network stats (35 tools)  |
@@ -163,8 +162,7 @@ Enhanced swap and order integrations currently cover Ethereum, Base, Arbitrum, O
 | Wallet management   | web3agent + Open Wallet Standard | CLI/MCP lifecycle, encrypted OWS vault when configured, legacy fallback  |
 | Confirmation queue  | Built-in                        | Write operations require explicit approval by default                    |
 | Agent protocols     | aGDP / ACP / ERC-8183 / x402 / ERC-8004 | Agent marketplace, cooperation, payments                         |
-| Price data          | CoinGecko                       | Requires `COINGECKO_API_KEY`                                             |
-| 0x swaps            | 0x                              | Requires `ZEROX_API_KEY`                                                 |
+| 0x swaps            | 0x                              | Robinhood Chain only, requires `ZEROX_API_KEY`                           |
 
 ---
 
@@ -408,7 +406,7 @@ Transaction actions are only considered complete once you return a confirmed res
 `resumeOperation()` independently verifies the receipt before advancing.
 
 Prepared integrations are `orbs` (`swap`, `order`), `lifi` (`bridge` and Robinhood
-same-chain fallback), `zeroex` (Robinhood `swap`), `goat` (`tool`), and `uniswap-v4`
+same-chain fallback), `zeroex` (Robinhood `swap`), and `uniswap-v4`
 (`mint`, `increase`, `decrease`, `collect`, `burn`). Robinhood same-chain swaps route to
 0x first and use LI.FI only when 0x returns the explicit `no-route` or
 `provider-unavailable` class.
@@ -460,7 +458,7 @@ For authenticated exchange access via CCXT tools, set `CCXT_CONFIG_PATH` to a JS
 
 - Blockscout explorer tools work on 8 chains only (Ethereum, Polygon, Arbitrum, Optimism, Base, Gnosis, Scroll, zkSync Era)
 - Yield tooling is read-only research; protocol-specific execution beyond first-class tools uses ABI-backed EVM calls
-- 0x and CoinGecko plugins require their respective API keys
+- 0x swaps work on Robinhood Chain only and require `ZEROX_API_KEY`
 - MCP hosts cannot open a browser wallet prompt directly — MCP can prepare, simulate, and submit signed payloads, but signing requires your app to handle the wallet interaction
 
 ---

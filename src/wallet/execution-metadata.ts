@@ -4,8 +4,6 @@ import { getToolResultPayload } from "../utils/tool-results.js";
 const provenanceKeys = [
   "provider",
   "adapterSource",
-  "capabilityDecisionId",
-  "capabilityReason",
   "fallbackReason",
   "stage",
   "status",

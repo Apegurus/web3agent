@@ -1,9 +1,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { getChainById } from "../../chains/registry.js";
 import { listTokens, resolveToken } from "../../tokens/resolver.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { validateInput } from "../../utils/validation.js";
 import { listChainTokensSchema, resolveTokenSchema } from "./schemas.js";
 
@@ -57,7 +57,7 @@ export function getTokenToolDefinitions(): ToolDefinition[] {
       description:
         "Resolve a token symbol (e.g. 'USDT', 'WBNB') to its contract address and decimals on a specific chain. " +
         "Uses a built-in registry of verified canonical addresses for major tokens with DexScreener fallback. " +
-        "ALWAYS call this first when you need a token address — do NOT use blockscout_lookup_token_by_symbol or get_token_info_by_symbol.",
+        "ALWAYS call this first when you need a token address.",
       inputSchema: zodToJsonSchema(resolveTokenSchema) as Record<string, unknown>,
       handler: (params) => handleResolveToken(params),
       annotations: { readOnlyHint: true, openWorldHint: true },

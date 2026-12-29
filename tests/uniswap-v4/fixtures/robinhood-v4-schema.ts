@@ -82,8 +82,6 @@ const quoteSchema = z.object({
   adapterSource: z.literal("native"),
   allowance: z.object({ amount: decimalSchema, target: addressSchema }),
   buyAmount: decimalSchema,
-  capabilityDecisionId: z.literal("zeroex-goat-v2-admission-v1"),
-  capabilityReason: z.literal("goat-chain-4663-unavailable"),
   chainId: z.literal(4663),
   priceImpactBps: z.object({ denominator: decimalSchema, numerator: decimalSchema }),
   provider: z.literal("0x"),
@@ -100,7 +98,7 @@ export const robinhoodV4FixtureSchema = z.object({
     positionManager: addressSchema,
   }),
   eventOtherPoolId: hexSchema,
-  evidence: z.record(z.string()),
+  evidence: z.record(z.string(), z.string()),
   live: z.object({
     eventPageSize: z.number().int().positive(),
     poolId: hexSchema,

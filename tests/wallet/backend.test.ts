@@ -25,7 +25,6 @@ describe("WalletBackend interface", () => {
       deactivate: async () => {
         return;
       },
-      getKeyForSubprocess: async () => null,
     };
 
     expect(mock.info.type).toBe("legacy");

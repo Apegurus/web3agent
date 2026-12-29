@@ -35,8 +35,6 @@ const zeroExConfirmedExecutionFactsSchema = z.object({
   provider: z.literal("0x").describe("Confirmed swap provider"),
   chainId: z.literal(ROBINHOOD_CHAIN_ID).describe("Robinhood chain ID"),
   adapterSource: z.literal("native").describe("Selected native 0x adapter source"),
-  capabilityDecisionId: z.string().describe("Adapter capability decision identifier"),
-  capabilityReason: z.string().describe("Adapter capability decision reason"),
   taker: addressSchema.describe("Wallet submitting the confirmed swap"),
   sellAmount: zeroExIntegerSchema.describe("Confirmed input amount in base units"),
   transaction: zeroExTransactionSchema.describe("Confirmed 0x transaction request"),
@@ -76,8 +74,6 @@ function getExecutionIntegrityHash(execution: ZeroExConfirmedExecutionFacts): st
         provider: execution.provider,
         chainId: execution.chainId,
         adapterSource: execution.adapterSource,
-        capabilityDecisionId: execution.capabilityDecisionId,
-        capabilityReason: execution.capabilityReason,
         taker: execution.taker,
         sellAmount: execution.sellAmount,
         transaction: execution.transaction,
@@ -97,7 +93,8 @@ export function requireValidConfirmedExecution(
   if (integrityHash !== getExecutionIntegrityHash(facts)) {
     throw new Web3AgentError({
       code: "ZEROEX_CONFIRMED_EXECUTION_TAMPERED",
-      message: "Confirmed 0x execution facts no longer match the approved payload",
+      message:
+        "Confirmed 0x execution facts no longer match the approved payload. Request the swap again.",
     });
   }
   if (execution.sellAmount !== fromAmount) {
@@ -193,8 +190,6 @@ export async function prepareZeroExExecution(
     provider: "0x" as const,
     chainId: ROBINHOOD_CHAIN_ID,
     adapterSource: quote.adapterSource,
-    capabilityDecisionId: quote.capabilityDecisionId,
-    capabilityReason: quote.capabilityReason,
     taker: assertAddress(taker, "taker"),
     sellAmount: quote.sellAmount,
     transaction: quote.transaction,

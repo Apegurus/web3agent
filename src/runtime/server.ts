@@ -8,13 +8,22 @@ import type { ManagedRuntime } from "./managed-runtime.js";
 interface RuntimeBridge {
   getMcpTools(): Tool[];
   invokeTool(name: string, args?: Record<string, unknown>): Promise<CallToolResult>;
-  onToolsChanged(listener: () => void): () => void;
   shutdown(): Promise<void>;
 }
 
+/** Every connected agent reads this first. */
+export const SERVER_INSTRUCTIONS = [
+  "web3agent is a unified Web3 MCP proxy server.",
+  "Token resolution: ALWAYS call resolve_token before swaps/bridges to get the correct contract address.",
+  "Write operations: By default, writes (swaps, bridges, transfers) are queued. Call transaction_confirm(id) to execute, transaction_deny(id) to discard.",
+  "Wallet: Call wallet_get_active to check whether a wallet is active. Never ask for a private key or mnemonic in the chat. Users set up a wallet in their terminal with `npx web3agent wallet`.",
+  "Browser wallet flows: Use the *_prepare_* intent tools plus transaction_simulate to prepare and inspect externally signed transactions. Generic MCP hosts cannot trigger browser wallet signing prompts themselves.",
+  "Chain selection: Most tools accept an optional chainId parameter. Default chain is Base (8453).",
+  "Tool routing: Use explorer_* for historical/indexed data, evm_* for live on-chain state, other tools for DeFi operations.",
+].join(" ");
+
 export class ProxyServer {
   private readonly server: Server;
-  private removeToolsChangedListener?: () => void;
   private readonly runtime: RuntimeBridge;
 
   constructor(runtime: ManagedRuntime) {
@@ -22,26 +31,11 @@ export class ProxyServer {
     this.server = new Server(
       { name: "web3agent", version: VERSION },
       {
-        capabilities: { tools: { listChanged: true } },
-        instructions: [
-          "web3agent is a unified Web3 MCP proxy server.",
-          "Token resolution: ALWAYS call resolve_token before swaps/bridges to get the correct contract address.",
-          "Write operations: By default, writes (swaps, bridges, transfers) are queued. Call transaction_confirm(id) to execute, transaction_deny(id) to discard.",
-          "Wallet activation: Call wallet_activate with a private key or mnemonic to enable write operations. Call wallet_get_active to check current state.",
-          "Browser wallet flows: Use the *_prepare_* intent tools plus transaction_simulate to prepare and inspect externally signed transactions. Generic MCP hosts cannot trigger browser wallet signing prompts themselves.",
-          "Chain selection: Most tools accept an optional chainId parameter. Default chain is Base (8453).",
-          "Tool routing: Use blockscout_* for historical/indexed data, evm_* for live on-chain state, other tools for DeFi operations.",
-        ].join(" "),
+        capabilities: { tools: {} },
+        instructions: SERVER_INSTRUCTIONS,
       }
     );
     this.registerHandlers();
-    this.removeToolsChangedListener = this.runtime.onToolsChanged(() => {
-      this.server
-        .notification({ method: "notifications/tools/list_changed" })
-        .catch((e: unknown) => {
-          process.stderr.write(`[web3agent] Failed to emit tools/list_changed: ${e}\n`);
-        });
-    });
   }
 
   private registerHandlers(): void {
@@ -61,10 +55,6 @@ export class ProxyServer {
   }
 
   async shutdown(): Promise<void> {
-    if (this.removeToolsChangedListener) {
-      this.removeToolsChangedListener();
-      this.removeToolsChangedListener = undefined;
-    }
     await this.runtime.shutdown();
     await this.server.close().catch((e: unknown) => {
       process.stderr.write(`[web3agent] Failed to close MCP server: ${e}\n`);

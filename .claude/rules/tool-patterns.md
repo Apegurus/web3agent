@@ -120,6 +120,7 @@ async function myExecutor(params: Record<string, unknown>): Promise<CallToolResu
 | `buildWriteContext`, `isWriteContext` | `src/tools/shared/write-context.ts` |
 | `createToolHandler` | `src/tools/shared/handler-factory.ts` |
 | `validateInput`, `validateAddress` | `src/utils/validation.ts` |
+| `zodToJsonSchema` | `src/utils/json-schema.ts` |
 | `executeWrite` | `src/utils/write.ts` |
 | Chain registry | `src/chains/registry.ts` |
 | Wallet state | `src/wallet/persistence.ts` |

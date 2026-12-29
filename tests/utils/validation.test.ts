@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { required } from "../../src/api/schemas/common.js";
 import { validateAddress, validateInput } from "../../src/utils/validation.js";
 
 describe("validateInput", () => {
@@ -37,6 +38,15 @@ describe("validateInput", () => {
     const text = (result.error.content[0] as { text: string }).text;
     expect(text).toContain("name");
     expect(text).toContain("amount");
+  });
+
+  it.each([
+    [{}, "symbol is required"],
+    [{ symbol: 1 }, "expected string, received number"],
+  ])("tells a missing field from a wrong type: %j", (input, message) => {
+    const result = validateInput(z.object({ symbol: z.string(required("symbol")) }), input);
+
+    expect(JSON.stringify(result)).toContain(message);
   });
 });
 

@@ -9,11 +9,12 @@
   },
   "dependencies": {
     "web3agent": "__WEB3AGENT_VERSION__",
-    "ai": "^4",
-    "@ai-sdk/anthropic": "^1",
-    "@ai-sdk/openai": "^1"
+    "ai": "^7.1.21",
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/openai": "^4.0.145"
   },
   "devDependencies": {
+    "@types/node": "^22",
     "tsx": "^4",
     "typescript": "^5.5.0"
   }

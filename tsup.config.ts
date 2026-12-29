@@ -51,7 +51,7 @@ export default defineConfig([
     dts: true,
     shims: false,
     skipNodeModulesBundle: true,
-    noExternal: ["@goat-sdk/plugin-erc721", ...uniswapV4SdkNoExternal],
+    noExternal: [...uniswapV4SdkNoExternal],
     define: {
       __VERSION__: JSON.stringify(pkg.version),
     },
@@ -71,7 +71,7 @@ export default defineConfig([
     dts: false,
     shims: false,
     skipNodeModulesBundle: true,
-    noExternal: ["@goat-sdk/plugin-erc721", ...uniswapV4SdkNoExternal],
+    noExternal: [...uniswapV4SdkNoExternal],
     define: {
       __VERSION__: JSON.stringify(pkg.version),
     },

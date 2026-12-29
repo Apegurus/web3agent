@@ -24,9 +24,9 @@ function run(command, args, cwd, env = {}) {
   return `${result.stdout}${result.stderr}`.trim();
 }
 
-const tarballPath = process.argv[2];
-if (!tarballPath) {
-  throw new Error("Usage: node tests/e2e/package-install-smoke.mjs <path-to-tarball>");
+const target = process.argv[2];
+if (!target) {
+  throw new Error("Usage: node tests/e2e/package-install-smoke.mjs <tarball or npm version>");
 }
 
 const installRoot = mkdtempSync(join(tmpdir(), "web3agent-install-smoke-"));
@@ -46,7 +46,7 @@ try {
     )
   );
 
-  run("npm", ["install", resolve(tarballPath)], installRoot, {
+  run("npm", ["install", existsSync(target) ? resolve(target) : target], installRoot, {
     npm_config_cache: npmCache,
   });
 
@@ -82,6 +82,39 @@ try {
   if (!importOutput.startsWith("function function function")) {
     throw new Error(`Unexpected root export output: ${importOutput}`);
   }
+
+  // Start the server the way an agent host does and ask for its tools.
+  const toolOutput = run(
+    "node",
+    [
+      "--input-type=module",
+      "-e",
+      `import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+       import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+       const client = new Client({ name: "install-smoke", version: "1.0.0" });
+       await client.connect(
+         new StdioClientTransport({ command: "node", args: ["node_modules/.bin/web3agent"] })
+       );
+       const { tools } = await client.listTools();
+       await client.close();
+       console.log(tools.map((tool) => tool.name).join(" "));`,
+    ],
+    installRoot,
+    { HOME: installRoot }
+  );
+  const tools = toolOutput.split("\n")[0].split(" ");
+  const missing = [
+    "evm_get_balance",
+    "lifi_get_quote",
+    "orbs_get_quote",
+    "resolve_token",
+    "transaction_confirm",
+  ].filter((name) => !tools.includes(name));
+  if (missing.length > 0) {
+    throw new Error(`The server started without ${missing.join(", ")}: ${toolOutput}`);
+  }
+
+  console.log(`web3agent ${installedPackage.version} installs, starts and lists its tools`);
 } finally {
   rmSync(installRoot, { recursive: true, force: true });
 }

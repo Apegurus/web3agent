@@ -1,4 +1,4 @@
-import { prepareOperation, resumeOperation, simulateTransaction } from "web3agent";
+import { addressSchema, prepareOperation, resumeOperation, simulateTransaction } from "web3agent";
 
 const lifecycle = "quote -> simulate -> prepare -> confirm -> execute -> resume -> status";
 
@@ -25,7 +25,7 @@ async function main() {
     return;
   }
 
-  const flowAccount = requireEnv("FLOW_ACCOUNT");
+  const flowAccount = addressSchema.parse(requireEnv("FLOW_ACCOUNT"));
   const prepared = await prepareOperation({
     integration: "lifi",
     kind: "bridge",
@@ -55,7 +55,7 @@ async function main() {
     chainId: firstAction.tx.chainId,
     from: flowAccount,
     to: firstAction.tx.to,
-    ...(firstAction.tx.data ? { data: firstAction.tx.data } : {}),
+    data: firstAction.tx.data ?? "0x",
     ...(firstAction.tx.value ? { value: firstAction.tx.value } : {}),
   });
 

@@ -23,7 +23,7 @@ export const agdpCreateJobInputSchema = z.object({
   providerWalletAddress: z.string().describe("Provider agent wallet address"),
   jobOfferingName: z.string().describe("Name of the job offering to hire for"),
   serviceRequirements: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .optional()
     .describe("Optional service-specific parameters"),
 });

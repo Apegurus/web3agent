@@ -7,29 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-08-07
+## [0.7.0] - Unreleased
 
 ### Added
 
 - Added verified Robinhood Chain support for Uniswap v4 reads, calculations, simulation, and staged lifecycle operations through both MCP tools and the root SDK.
 - Added provenance-tagged Robinhood same-chain swap routing through 0x with narrowly classified LI.FI fallback for explicit no-route and provider-unavailable results.
+- Added a daily check that installs and starts the published package, and opens an issue when a dependency release breaks it.
+
+### Removed
+
+- **Breaking:** Removed the GOAT integration with all its tools, and `goat` as an integration of `prepareOperation`.
+  - Use `evm_*` for balances, transfers, approvals, signatures, and ENS names, `wallet_get_active` for the active address, `resolve_token` for token addresses, `explorer_get_token_supply` for supply, `market_*` for prices, trends, and categories, and Orbs for swaps.
+  - Nothing replaces `transfer_from`, the DexScreener pair search, the unit conversions, CoinGecko's pool and OHLC data, Balancer, or swaps on Optimism, Mode, Celo, and Gnosis. Bridging to and from those chains still works.
+- Removed `RuntimeToolListener`, `onToolsChanged`, and the `dynamic` flag of catalog entries. The tool list no longer changes while the server runs.
+- The npm package no longer contains the `docs` folder.
 
 ### Changed
 
 - Classified the fully bundled Uniswap v4 SDK closure as build-only dependencies so clean npm consumers no longer install the Uniswap and Hardhat package trees.
+- **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
+- `x402_fetch` pays only what was approved: the token, network, and amount shown, or less. When the price can't be checked or none of the offers can be paid, it returns an error instead of asking for approval.
+- x402 payments don't sign token approvals for the server to submit. If a Permit2 payment fails for lack of an allowance, approve the token for Permit2 first.
+- `x402_check_requirements` and `probePaymentRequirements` report an error when x402 can't read the server's payment request. Before, they said that no payment was needed.
+- Actions that wait for confirmation expire when web3agent is updated. Request them again.
+- `list_supported_chains` lists the chains with built-in swaps or orders. Optimism, Mode, Celo, and Gnosis are no longer among them.
+- The Vercel AI SDK starter uses AI SDK 7. Its default models, which their providers have switched off, are replaced by current ones.
 
 ### Security
 
 - Bound prepared 0x approval and execution actions to the canonical Robinhood AllowanceHolder and Settler registry owners before exposing wallet actions.
 - Bound LI.FI same-chain fallback approvals and transactions to trusted LI.FI chain metadata, approved wallet, chain, token path, amount, and native value.
 - Authenticated staged resume states and independently verified confirmed transaction facts before advancing prepared operations.
-- Pinned patched `fast-uri` and `ip-address` releases to close host-confusion and leading-zero address parsing advisories in the production dependency graph.
+- Updated the dependencies until `pnpm audit --prod` reports no high or critical findings, including `@modelcontextprotocol/sdk` 1.32.3.
 
 ### Fixed
 
 - Preserved caller slippage limits through 0x and LI.FI routing without rounding percentage tolerances upward.
 - Made final Uniswap v4 scope evidence reproducible from a clean checkout and retained local artifact auditing under `qa:uniswap-v4:evidence:artifacts`.
 - Restored live Base swap quotes by replacing the rejected default Orbs partner with the accepted `quickswap` integration.
+- The text that agents read, `WEB3_CONTEXT.md` and the server's instructions, named explorer tools that don't exist and told agents to activate a wallet with a private key, which is refused by default. Both are corrected.
+- The Mastra starter can simulate plain transfers, and all starters pass a type check.
+- `submitSignedSwap` accepts calls without `chainId` in its type, as it always did at runtime.
+
+## [0.6.3] - 2026-12-23
+
+Not published to npm. Its changes ship with 0.7.0.
+
+### Removed
+
+- Removed the GOAT tools that send, approve, sign or trade: `transfer`, `transfer_from`, `approve`, `revoke_approval`, `sign_message`, `uniswap_check_approval`, `uniswap_swap_tokens`, `swap_on_balancer`, `add_liquidity_to_balancer`, `remove_liquidity_from_balancer`, `0x_swap`, and on Ethereum `approve_BAYC`, `approve_PUNK`, `transfer_BAYC`, `transfer_BAYC_from`, `transfer_PUNK` and `transfer_PUNK_from`. Source checkouts also lose `send_token`, `approve_token_evm`, `revoke_token_approval_evm` and `sign_typed_data_evm`, which npm installs never offered. Use the built-in `evm_*`, Orbs and LI.FI tools, which go through the confirmation queue and the spending limits. GOAT lookups such as balances, ENS, DexScreener, CoinGecko and quotes are unchanged.
+
+### Fixed
+
+- Pinned `@orbs-network/liquidity-hub-sdk` to `~1.0.97`. Upstream 1.1.0 (published 2026-09-08) removed `constructSDK` in a minor release, so the previous `^1.0.74` range made fresh installs of `web3agent` crash at startup with `does not provide an export named 'constructSDK'`. Lockfile-based installs were unaffected. Added a regression test that keeps the range on the 1.0.x line until the Liquidity Hub integration is migrated to the new `createClient` API.
+- The Smithery bundle and its docs launch the version being released. A new test compares every copy of the version with `package.json`.
+
+### Known issues
+
+- The default spending limits refuse actions they can't put a dollar value on, with the error `POLICY_DENIED`. That includes `evm_*` sends, approvals, contract writes and signatures, LI.FI bridges and Orbs order cancellations. Until that is fixed, set `POLICY_ENABLED=false` to use them. That turns off every spending limit. The confirmation queue is a separate setting (`CONFIRM_WRITES`) and stays on.
+- The spending limits don't cover exchange withdrawals, transfers and cancellations (`ccxt_private_write`). Withdrawals and transfers are refused while confirmations are off. Cancellations then run directly.
 
 ## [0.6.2] - 2026-06-30
 

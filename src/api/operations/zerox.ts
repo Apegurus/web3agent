@@ -130,8 +130,6 @@ export async function prepareZeroExSwapOperation(
   );
   const meta = {
     adapterSource: quote.adapterSource,
-    capabilityDecisionId: quote.capabilityDecisionId,
-    capabilityReason: quote.capabilityReason,
     chainId: quote.chainId,
     provider: "0x",
   };

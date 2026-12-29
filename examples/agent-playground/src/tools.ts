@@ -24,7 +24,7 @@ export async function loadWeb3Tools() {
     tools[entry.name] = tool({
       description: entry.description ?? entry.name,
       // biome-ignore lint/suspicious/noExplicitAny: AI SDK jsonSchema accepts any JSON Schema object
-      parameters: jsonSchema(entry.inputSchema as any),
+      inputSchema: jsonSchema(entry.inputSchema as any),
       execute: async (params) => {
         const result = await runtime.invokeTool(entry.name, params as Record<string, unknown>);
         return normalizeResult(result);

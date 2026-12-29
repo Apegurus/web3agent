@@ -1,7 +1,6 @@
 import type { Hex } from "viem";
 import { Web3AgentError } from "../api/errors.js";
 import { resilientFetch } from "../utils/resilient-fetch.js";
-import { type ZeroExAdapterDecision, getZeroExAdapterDecision } from "./capability.js";
 import {
   type ZeroExQuoteRequest,
   zeroExErrorBodySchema,
@@ -32,8 +31,6 @@ export type ZeroExQuote = {
   readonly provider: "0x";
   readonly chainId: number;
   readonly adapterSource: "native";
-  readonly capabilityDecisionId: ZeroExAdapterDecision["id"];
-  readonly capabilityReason: Extract<ZeroExAdapterDecision, { adapterSource: "native" }>["reason"];
   readonly buyAmount: string;
   readonly sellAmount: string;
   readonly transaction: {
@@ -50,24 +47,6 @@ export type ZeroExQuote = {
     readonly denominator: string;
   };
 };
-
-function getNativeAdapterProvenance(): Pick<
-  ZeroExQuote,
-  "adapterSource" | "capabilityDecisionId" | "capabilityReason"
-> {
-  const decision = getZeroExAdapterDecision();
-  if (decision.adapterSource !== "native") {
-    throw new Web3AgentError({
-      code: "ZEROEX_ADAPTER_PROVENANCE_MISMATCH",
-      message: "Native 0x adapter is not authorized by the current capability decision",
-    });
-  }
-  return {
-    adapterSource: "native",
-    capabilityDecisionId: decision.id,
-    capabilityReason: decision.reason,
-  };
-}
 
 type DecimalFraction = {
   readonly numerator: bigint;
@@ -217,7 +196,7 @@ export async function getZeroExQuote(request: unknown): Promise<ZeroExQuote> {
   return {
     provider: "0x",
     chainId: input.chainId,
-    ...getNativeAdapterProvenance(),
+    adapterSource: "native",
     buyAmount: parsed.data.buyAmount,
     sellAmount: parsed.data.sellAmount,
     transaction: parsed.data.transaction,

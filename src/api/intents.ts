@@ -23,6 +23,7 @@ import type {
   PrepareTwapIntentInput,
   PreparedOperation,
   SpotOrderIntent,
+  SubmitSignedSwapInput,
   SwapIntent,
   SwapSubmissionResult,
 } from "./types.js";
@@ -82,11 +83,9 @@ export async function prepareBridgeIntent(params: PrepareBridgeIntentInput): Pro
   return prepareCompatibilityBridgeIntent(params);
 }
 
-export async function submitSignedSwap(params: {
-  chainId: number;
-  quote: Record<string, unknown>;
-  signature: Hex;
-}): Promise<SwapSubmissionResult> {
+export async function submitSignedSwap(
+  params: SubmitSignedSwapInput
+): Promise<SwapSubmissionResult> {
   return submitSignedSwapViaOperation(params);
 }
 

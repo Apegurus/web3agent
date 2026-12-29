@@ -13,7 +13,6 @@ export type ToolSource =
   | "tokens"
   | "lifi"
   | "orbs"
-  | "goat"
   | "blockscout"
   | "etherscan"
   | "evm"
@@ -48,7 +47,6 @@ export interface ToolCatalogEntry {
   inputSchema: Tool["inputSchema"];
   source: ToolSource;
   category: ToolCategory;
-  dynamic: boolean;
   riskLevel: RiskLevel;
   annotations?: Tool["annotations"];
 }
@@ -82,7 +80,6 @@ export interface RuntimeHealth {
     blockscout: BackendStatus;
     etherscan: BackendStatus;
     evm: BackendStatus;
-    goat: BackendStatus;
     lifi: BackendStatus;
     orbs: BackendStatus;
     ccxt: BackendStatus;
@@ -106,15 +103,12 @@ export function toHealthStatus(health: RuntimeHealth): HealthStatus {
     blockscout: health.backends.blockscout,
     etherscan: health.backends.etherscan,
     evm: health.backends.evm,
-    goat: health.backends.goat,
     lifi: health.backends.lifi,
     orbs: health.backends.orbs,
     ccxt: health.backends.ccxt,
     agenticEconomy: health.backends.agenticEconomy,
   };
 }
-
-export type RuntimeToolListener = () => void;
 
 export interface WalletGenerateResult {
   address: string;

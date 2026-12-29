@@ -1,6 +1,6 @@
 import * as readline from "node:readline/promises";
-import { streamText } from "ai";
-import type { CoreMessage } from "ai";
+import { isStepCount, streamText } from "ai";
+import type { ModelMessage } from "ai";
 import { loadConfig } from "./config.js";
 import { loadWeb3Tools } from "./tools.js";
 
@@ -14,7 +14,7 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
-const messages: CoreMessage[] = [];
+const messages: ModelMessage[] = [];
 let running = true;
 
 const systemPrompt = `You are a web3 assistant with access to blockchain tools.
@@ -76,21 +76,21 @@ while (running) {
 
     const result = streamText({
       model: config.model,
-      system: systemPrompt,
+      instructions: systemPrompt,
       messages,
       tools,
-      maxSteps: MAX_TOOL_STEPS,
-      onStepFinish: (event) => {
+      stopWhen: isStepCount(MAX_TOOL_STEPS),
+      onStepEnd: (event) => {
         for (const call of event.toolCalls) {
-          process.stderr.write(`  -> ${call.toolName}(${JSON.stringify(call.args)})\n`);
+          process.stderr.write(`  -> ${call.toolName}(${JSON.stringify(call.input)})\n`);
         }
         const rawResults = "toolResults" in event ? event.toolResults : undefined;
         if (!Array.isArray(rawResults)) return;
         for (const raw of rawResults) {
           const entry = raw as Record<string, unknown>;
-          if (typeof entry !== "object" || entry === null || !("result" in entry)) continue;
+          if (typeof entry !== "object" || entry === null || !("output" in entry)) continue;
           const data =
-            typeof entry.result === "object" && entry.result !== null ? entry.result : null;
+            typeof entry.output === "object" && entry.output !== null ? entry.output : null;
           if (!data) continue;
           const payload = data as Record<string, unknown>;
           if (payload.ok === false) {

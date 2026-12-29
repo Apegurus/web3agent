@@ -1,10 +1,10 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ZodTypeAny } from "zod";
+import type { ZodType } from "zod";
 import { formatToolErrorFromUnknown, formatToolResponse } from "../../utils/errors.js";
 import { validateInput } from "../../utils/validation.js";
 
 export function createToolHandler<TInput>(
-  schema: ZodTypeAny,
+  schema: ZodType<TInput>,
   handler: (input: TInput) => Promise<unknown>,
   errorCode: string
 ): (params: Record<string, unknown>) => Promise<CallToolResult> {

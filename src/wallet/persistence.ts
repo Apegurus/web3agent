@@ -6,7 +6,6 @@ import {
   deactivateWalletInternal,
   deletePersistedWalletInternal,
   getActiveAccountInternal,
-  getPersistedKeyForSubprocessInternal,
   getWalletStateInternal,
   hasPersistedWalletKeyInternal,
   initializeWalletInternal,
@@ -62,11 +61,6 @@ export async function activateWallet(params: {
 }): Promise<WalletState> {
   const backend = getSelectedWalletBackendOrNull();
   return backend ? backend.activate(params) : activateWalletInternal(params);
-}
-
-export async function getPersistedKeyForSubprocess(): Promise<string | null> {
-  const backend = getSelectedWalletBackendOrNull();
-  return backend ? backend.getKeyForSubprocess() : getPersistedKeyForSubprocessInternal();
 }
 
 export async function deactivateWallet(): Promise<void> {

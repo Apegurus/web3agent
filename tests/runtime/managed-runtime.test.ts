@@ -1,20 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockState = vi.hoisted(() => {
-  const goatProviders: Array<{
-    config?: { chainId: number };
-    initialize: ReturnType<typeof vi.fn>;
-    getReferenceSnapshot: ReturnType<typeof vi.fn>;
-    getAllToolNames: ReturnType<typeof vi.fn>;
-    getOrBuildSnapshot: ReturnType<typeof vi.fn>;
-    waitForRebuild: ReturnType<typeof vi.fn>;
-    shutdown: ReturnType<typeof vi.fn>;
-  }> = [];
-
   return {
-    goatProviders,
     selectWalletBackend: vi.fn().mockResolvedValue({ info: { type: "legacy", reason: "test" } }),
-    dispatchGoatTool: vi.fn(),
     initializeWallet: vi.fn().mockResolvedValue(undefined),
     getWalletState: vi.fn().mockReturnValue({
       mode: "read-only",
@@ -173,85 +161,9 @@ vi.mock("../../src/wallet/events.js", () => ({
   },
 }));
 
-vi.mock("../../src/goat/dispatch.js", () => ({
-  RESTRICTED_PLUGIN_CHAINS: {
-    uniswap: [1, 137, 43114, 8453, 10, 42161, 42220],
-  },
-  dispatchGoatTool: (...args: unknown[]) => mockState.dispatchGoatTool(...args),
-}));
-
-vi.mock("../../src/goat/provider.js", () => {
-  class GoatProvider {
-    private readonly state = {
-      config: undefined as { chainId: number } | undefined,
-      initialize: vi.fn(async (config: { chainId: number }) => {
-        this.state.config = config;
-      }),
-      getReferenceSnapshot: vi.fn(() => ({
-        chainId: this.state.config?.chainId ?? 1,
-        listOfTools: [
-          {
-            name: "uniswap_swap",
-            description: "Swap via Uniswap",
-            inputSchema: { type: "object", properties: {} },
-          },
-        ],
-        toolHandler: vi.fn(),
-      })),
-      getAllToolNames: vi.fn(() => ["uniswap_swap"]),
-      getOrBuildSnapshot: vi.fn(async (chainId: number) => ({
-        chainId,
-        listOfTools: [],
-        toolHandler: vi.fn(),
-      })),
-      waitForRebuild: vi.fn().mockResolvedValue(undefined),
-      shutdown: vi.fn(),
-    };
-
-    constructor() {
-      mockState.goatProviders.push(this.state);
-    }
-
-    async initialize(config: { chainId: number }): Promise<void> {
-      await this.state.initialize(config);
-    }
-
-    getReferenceSnapshot() {
-      return this.state.getReferenceSnapshot();
-    }
-
-    getAllToolNames(): string[] {
-      return this.state.getAllToolNames();
-    }
-
-    async getOrBuildSnapshot(chainId: number) {
-      return this.state.getOrBuildSnapshot(chainId);
-    }
-
-    async waitForRebuild(): Promise<void> {
-      await this.state.waitForRebuild();
-    }
-
-    shutdown(): void {
-      this.state.shutdown();
-    }
-  }
-
-  return {
-    GoatProvider,
-    goatProvider: undefined,
-  };
-});
-
 describe("managed runtime", () => {
   beforeEach(() => {
     vi.resetModules();
-    mockState.goatProviders.length = 0;
-    mockState.dispatchGoatTool.mockReset().mockResolvedValue({
-      isError: false,
-      structuredContent: { ok: true, data: { status: "ok" } },
-      content: [{ type: "text", text: '{"status":"ok"}' }],
-    });
     mockState.selectWalletBackend.mockReset().mockResolvedValue({
       info: { type: "legacy", reason: "test" },
     });
@@ -280,7 +192,17 @@ describe("managed runtime", () => {
     balanceCacheMocks.resetBalanceCache.mockReset();
   });
 
-  it("uses a runtime-local goat provider and config for goat dispatch", async () => {
+  it("runs each runtime's tools with that runtime's own config", async () => {
+    const { getConfig } = await import("../../src/config/env.js");
+    registerToolMocks.utilityTools = [
+      {
+        name: "read_active_chain",
+        category: "status",
+        description: "returns the chain from the active config",
+        inputSchema: { type: "object", properties: {} },
+        handler: async () => ({ chainId: getConfig().chainId }),
+      },
+    ];
     const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
 
     const runtimeA = await createRuntime({
@@ -320,31 +242,17 @@ describe("managed runtime", () => {
       },
     });
 
-    await runtimeA.invokeTool("uniswap_swap");
-    await runtimeB.invokeTool("uniswap_swap");
+    const first = await runtimeA.invokeTool("read_active_chain");
+    const second = await runtimeB.invokeTool("read_active_chain");
 
-    const firstOptions = mockState.dispatchGoatTool.mock.calls[0]?.[2] as {
-      config: { chainId: number };
-      goatProvider: unknown;
-    };
-    const secondOptions = mockState.dispatchGoatTool.mock.calls[1]?.[2] as {
-      config: { chainId: number };
-      goatProvider: unknown;
-    };
-
-    expect(firstOptions.config.chainId).toBe(1);
-    expect(secondOptions.config.chainId).toBe(8453);
-    expect(firstOptions.goatProvider).not.toBe(secondOptions.goatProvider);
+    expect(first.structuredContent).toMatchObject({ data: { chainId: 1 } });
+    expect(second.structuredContent).toMatchObject({ data: { chainId: 8453 } });
 
     await runtimeA.shutdown();
-    expect(mockState.goatProviders[0]?.shutdown).toHaveBeenCalledTimes(1);
-    expect(mockState.goatProviders[1]?.shutdown).not.toHaveBeenCalled();
-
     await runtimeB.shutdown();
-    expect(mockState.goatProviders[1]?.shutdown).toHaveBeenCalledTimes(1);
   }, 15000);
 
-  it("surfaces restored queue count and goat chain restrictions in managed tool metadata", async () => {
+  it("surfaces the restored queue count and tool metadata", async () => {
     registerToolMocks.ccxtTools = [
       {
         name: "ccxt_list_exchanges",
@@ -377,12 +285,9 @@ describe("managed runtime", () => {
 
     expect(runtime.pendingOpsRestored).toBe(2);
 
-    const goatTool = runtime.getTool("uniswap_swap");
     const ccxtTool = runtime.getTool("ccxt_list_exchanges");
     const operationPrepareTool = runtime.getTool("operation_prepare");
     const operationResumeTool = runtime.getTool("operation_resume");
-    expect(goatTool?.description).toContain("Only available on chains:");
-    expect(goatTool?.inputSchema.properties).toHaveProperty("chainId");
     expect(ccxtTool?.source).toBe("ccxt");
     expect(runtime.getHealth().backends.ccxt).toBeDefined();
     expect(operationPrepareTool?.category).toBe("operation");

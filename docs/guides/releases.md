@@ -31,10 +31,17 @@ the complete CI check, with administrator bypass, force pushes, and deletions
 disabled. Configure the npm trusted publisher only after those repository controls
 exist.
 
+## Daily check
+
+A new release of a dependency can break the published version with no change in
+this repository. `published-package.yml` installs `web3agent@latest` every day,
+starts it, and opens an issue when that fails. GitHub runs scheduled workflows
+only from `main`.
+
 ## Release flow
 
 1. Bump the stable source version before the first merge for the next release and
-   update every version surface enforced by `tests/config/distribution-config.test.ts`.
+   update every version surface enforced by `tests/config/release-version.test.ts`.
 2. Merge feature and release-preparation PRs into `develop`.
 3. Verify `web3agent@develop` resolves to the commit-addressed prerelease and its
    provenance identifies the merged commit.

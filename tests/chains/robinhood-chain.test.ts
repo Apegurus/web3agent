@@ -16,17 +16,6 @@ vi.mock("../../src/runtime/default.js", () => ({
   getDefaultRuntime: vi.fn(),
 }));
 
-vi.mock("../../src/goat/dispatch.js", () => ({
-  RESTRICTED_PLUGIN_CHAINS: {
-    uniswap: [1, 137, 43114, 8453, 10, 42161, 42220],
-    balancer: [34443, 8453, 137, 100, 42161, 43114, 10],
-  },
-}));
-
-vi.mock("../../src/orbs/chains.js", () => ({
-  LIQUIDITY_HUB_CHAINS: [137, 56, 146, 8453, 59144, 81457, 42161],
-}));
-
 describe("existing chain, token, and support characterization", () => {
   it("preserves the registered chain IDs", () => {
     // Given: the canonical token registry before Robinhood support
@@ -63,13 +52,13 @@ describe("existing chain, token, and support characterization", () => {
     expect(tiers).toEqual(["full", "partial", "minimal"]);
   });
 
-  it("preserves the enhanced MCP status chain set", async () => {
-    // Given: the existing enhanced-integration chain status surface
+  it("lists every chain with built-in Orbs swaps or orders", async () => {
+    // Given: the enhanced-integration chain status surface
     // When: list_supported_chains is invoked directly
     const result = await listSupportedChains();
     const text = result.content[0];
 
-    // Then: its existing chain IDs remain stable
+    // Then: it holds the Liquidity Hub chains plus the chains that only have Orbs orders
     expect(result.isError).toBe(false);
     expect(text?.type).toBe("text");
     if (!text || text.type !== "text") return;
@@ -77,7 +66,7 @@ describe("existing chain, token, and support characterization", () => {
     const payload = JSON.parse(text.text) as { chains: { id: number }[] };
     expect(
       payload.chains.filter((chain) => chain.id !== robinhood.id).map((chain) => chain.id)
-    ).toEqual([137, 56, 146, 8453, 59144, 81457, 42161, 1, 43114, 10, 42220, 34443, 100]);
+    ).toEqual([137, 56, 146, 8453, 59144, 81457, 42161, 1, 43114]);
   });
 
   it("preserves viem metadata for Base", () => {

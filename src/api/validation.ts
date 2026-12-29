@@ -8,8 +8,8 @@ export function parseInput<T>(schema: ZodType<T>, input: unknown): T {
     if (error instanceof z.ZodError) {
       throw new Web3AgentError({
         code: "INVALID_PARAMS",
-        message: error.errors.map((issue) => issue.message).join("; "),
-        details: error.errors,
+        message: error.issues.map((issue) => issue.message).join("; "),
+        details: error.issues,
         cause: error,
       });
     }

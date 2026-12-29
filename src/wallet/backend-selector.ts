@@ -81,7 +81,6 @@ function isWalletBackend(value: unknown): value is WalletBackend {
   if (!("info" in value && "initialize" in value && "getState" in value)) return false;
   if (!("getAccount" in value && "activate" in value && "deactivate" in value)) return false;
   if (!("deletePersistedWallet" in value)) return false;
-  if (!("getKeyForSubprocess" in value)) return false;
   const info: unknown = value.info;
   return (
     typeof info === "object" &&
@@ -93,8 +92,7 @@ function isWalletBackend(value: unknown): value is WalletBackend {
     typeof value.getAccount === "function" &&
     typeof value.activate === "function" &&
     typeof value.deactivate === "function" &&
-    typeof value.deletePersistedWallet === "function" &&
-    typeof value.getKeyForSubprocess === "function"
+    typeof value.deletePersistedWallet === "function"
   );
 }
 

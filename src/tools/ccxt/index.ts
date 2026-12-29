@@ -1,6 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import ccxt from "ccxt";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import type {
   CcxtPrivateReadInput,
   CcxtPrivateWriteInput,
@@ -28,6 +27,7 @@ import {
 import { getCcxtRuntimeState } from "../../ccxt/runtime-state.js";
 import { extractEstimatedUsd } from "../../policy/extract-usd.js";
 import { formatToolErrorFromUnknown, formatToolResponse } from "../../utils/errors.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { isPlainObject } from "../../utils/type-guards.js";
 import { validateInput } from "../../utils/validation.js";
 import { confirmationQueue, registerExecutor } from "../../wallet/confirmation.js";

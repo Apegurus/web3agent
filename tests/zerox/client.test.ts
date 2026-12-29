@@ -67,8 +67,6 @@ describe("0x API v2 native client", () => {
       provider: "0x",
       chainId: 4663,
       adapterSource: "native",
-      capabilityDecisionId: "zeroex-goat-v2-admission-v1",
-      capabilityReason: "goat-chain-4663-unavailable",
       buyAmount: "950000",
       sellAmount: "1000000",
       transaction: {

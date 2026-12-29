@@ -1,6 +1,6 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
 import { prepareOperation, resumeOperation } from "../../api/operations.js";
 import type { ToolDefinition } from "../../tools/register.js";
+import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { createToolHandler } from "../shared/handler-factory.js";
 import { prepareOperationSchema, resumeOperationSchema } from "./schemas.js";
 
@@ -22,7 +22,7 @@ export function getOperationToolDefinitions(): ToolDefinition[] {
       name: "operation_prepare",
       category: "operation",
       description:
-        "Prepare an external-wallet operation for Orbs, LI.FI, GOAT, 0x, or Uniswap v4. Returns the next actions plus opaque resume state.",
+        "Prepare an external-wallet operation for Orbs, LI.FI, 0x, or Uniswap v4. Returns the next actions plus opaque resume state.",
       inputSchema: zodToJsonSchema(prepareOperationSchema) as Record<string, unknown>,
       handler: operationPrepareTool,
       annotations: { readOnlyHint: true, openWorldHint: true },

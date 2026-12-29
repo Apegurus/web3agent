@@ -69,8 +69,6 @@ export async function executeConfirmedZeroExSwap(params: Record<string, unknown>
         provider: "0x",
         chainId: ROBINHOOD_CHAIN_ID,
         adapterSource: execution.adapterSource,
-        capabilityDecisionId: execution.capabilityDecisionId,
-        capabilityReason: execution.capabilityReason,
       });
     }
     if (approvalReceipt.status !== "success") {
@@ -101,8 +99,6 @@ export async function executeConfirmedZeroExSwap(params: Record<string, unknown>
       provider: "0x",
       chainId: ROBINHOOD_CHAIN_ID,
       adapterSource: execution.adapterSource,
-      capabilityDecisionId: execution.capabilityDecisionId,
-      capabilityReason: execution.capabilityReason,
     });
   }
   if (swapReceipt.status !== "success") {
@@ -117,8 +113,6 @@ export async function executeConfirmedZeroExSwap(params: Record<string, unknown>
     provider: "0x",
     chainId: ROBINHOOD_CHAIN_ID,
     adapterSource: execution.adapterSource,
-    capabilityDecisionId: execution.capabilityDecisionId,
-    capabilityReason: execution.capabilityReason,
   });
 }
 

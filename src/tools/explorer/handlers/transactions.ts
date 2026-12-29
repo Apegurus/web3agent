@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 import type {
   EtherscanInternalTx,
   EtherscanProxyReceipt,
@@ -13,6 +12,7 @@ import {
   normalizeEtherscanInternalTxs,
   normalizeEtherscanTransaction,
 } from "../../../api/explorer/transactions.js";
+import { zodToJsonSchema } from "../../../utils/json-schema.js";
 import type { ToolDefinition } from "../../register.js";
 import { createToolHandler } from "../../shared/handler-factory.js";
 import {

@@ -77,6 +77,7 @@ Never duplicate utility functions. Canonical locations:
 | `buildWriteContext`, `isWriteContext`                                 | `src/tools/shared/write-context.ts`   |
 | `createToolHandler`                                                   | `src/tools/shared/handler-factory.ts` |
 | `validateInput`, `validateAddress`                                    | `src/utils/validation.ts`             |
+| `zodToJsonSchema`                                                     | `src/utils/json-schema.ts`            |
 | `executeWrite`                                                        | `src/utils/write.ts`                  |
 | Chain registry                                                        | `src/chains/registry.ts`              |
 | Wallet state                                                          | `src/wallet/persistence.ts`           |
@@ -91,7 +92,7 @@ Never duplicate utility functions. Canonical locations:
 - `wallet_deactivate` is session-local/read-only only. `wallet_delete` is the destructive permanent removal path and remains confirmation-gated.
 - Never log or expose wallet secrets. `wallet_info`/`getWalletInfo()` report backend type, effective vault path, wallet mode, chain, address, and fallback reason only; read-only addresses can be ephemeral/non-persistent.
 - MCP tools that accept or return secrets are disabled by default unless `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS=1` is set. Prefer the local TTY-only `web3agent wallet ...` commands for secret generation/import.
-- OWS encrypts at rest but runs inside the trusted host process. Raw-key export for subprocess compatibility and non-default mnemonic derivation may decrypt/export secrets in-process; never return or log those values.
+- OWS encrypts at rest but runs inside the trusted host process. Non-default mnemonic derivation may decrypt/export the mnemonic in-process; never return or log it.
 
 ## Testing
 

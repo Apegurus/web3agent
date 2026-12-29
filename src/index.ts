@@ -244,7 +244,6 @@ export type {
   RootResolveTokenResult,
   RuntimeBoundOptions,
   RuntimeHealth,
-  RuntimeToolListener,
   SameChainSwapQuoteResult,
   ServerStatusResult,
   SimulateTransactionInput,

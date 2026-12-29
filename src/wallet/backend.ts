@@ -26,5 +26,4 @@ export interface WalletBackend {
   }): Promise<WalletState>;
   deactivate(): Promise<void>;
   deletePersistedWallet(): Promise<void>;
-  getKeyForSubprocess(): Promise<string | null>;
 }

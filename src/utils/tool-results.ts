@@ -43,7 +43,8 @@ function getFirstText(result: CallToolResult): string | undefined {
   return firstText?.text;
 }
 
-function parseJsonText(rawText?: string): unknown {
+/** The value in a JSON text, or the text itself when it isn't JSON. */
+export function parseJsonText(rawText?: string): unknown {
   if (!rawText) {
     return undefined;
   }

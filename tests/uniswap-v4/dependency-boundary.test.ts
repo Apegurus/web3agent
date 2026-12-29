@@ -24,8 +24,8 @@ const expectedRuntimeDependencies = {
 } as const;
 
 const packageManifestSchema = z.object({
-  dependencies: z.record(z.string()),
-  devDependencies: z.record(z.string()),
+  dependencies: z.record(z.string(), z.string()),
+  devDependencies: z.record(z.string(), z.string()),
 });
 
 type BoundaryViolation = {

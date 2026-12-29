@@ -2,8 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ZEROEX_UNISWAP_V4_CHAIN_IDS } from "../../chains/capabilities.js";
 import { getChainById } from "../../chains/registry.js";
 import { getConfig } from "../../config/env.js";
-import { RESTRICTED_PLUGIN_CHAINS } from "../../goat/dispatch.js";
-import { LIQUIDITY_HUB_CHAINS } from "../../orbs/chains.js";
+import { ORBS_CHAIN_IDS } from "../../orbs/chains.js";
 import type { HealthStatus } from "../../types/health.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { confirmationQueue } from "../../wallet/confirmation.js";
@@ -25,7 +24,6 @@ export async function serverStatus(): Promise<CallToolResult> {
           blockscout: _health.blockscout.status,
           etherscan: _health.etherscan.status,
           evm: _health.evm.status,
-          goat: _health.goat.status,
           lifi: _health.lifi.status,
           orbs: _health.orbs.status,
           ccxt: _health.ccxt?.status ?? "not_initialized",
@@ -35,7 +33,6 @@ export async function serverStatus(): Promise<CallToolResult> {
           blockscout: "not_initialized",
           etherscan: "not_initialized",
           evm: "not_initialized",
-          goat: "not_initialized",
           lifi: "not_initialized",
           orbs: "not_initialized",
           ccxt: "not_initialized",
@@ -53,11 +50,7 @@ export async function serverStatus(): Promise<CallToolResult> {
   }
 }
 
-const INTEGRATION_CHAINS = new Set([
-  ...LIQUIDITY_HUB_CHAINS,
-  ...Object.values(RESTRICTED_PLUGIN_CHAINS).flat(),
-  ...ZEROEX_UNISWAP_V4_CHAIN_IDS,
-]);
+const INTEGRATION_CHAINS = new Set<number>([...ORBS_CHAIN_IDS, ...ZEROEX_UNISWAP_V4_CHAIN_IDS]);
 
 export async function listSupportedChains(): Promise<CallToolResult> {
   try {
@@ -70,7 +63,7 @@ export async function listSupportedChains(): Promise<CallToolResult> {
       .filter((c) => c !== null);
 
     return formatToolResponse({
-      note: "Any EVM chain supported by viem works for basic operations (ERC-20, ERC-721, ENS). Chains listed below have enhanced integration (DEX swaps, bridging, Orbs).",
+      note: "Any EVM chain supported by viem works for basic operations (ERC-20, ERC-721, ENS). Chains listed below have built-in swaps or orders. LI.FI bridges cover more chains: see lifi_get_chains.",
       chains,
     });
   } catch (e: unknown) {
