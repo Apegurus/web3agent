@@ -60,7 +60,9 @@ async function traceChanges(
     setCachedTraceSupport(chainId, usable);
     if (!usable) return null;
     const changes = new Map<string, bigint>();
-    collectTraceChanges(trace, normalizeAddress(tx.account), changes);
+    // What the transaction itself sends is known, whatever the node says about it
+    const sent = { type: "CALL", from: tx.account, to: tx.to, value: numberToHex(tx.value) };
+    collectTraceChanges({ ...trace, ...sent }, normalizeAddress(tx.account), changes);
     return changes;
   } catch (error: unknown) {
     // Public servers refuse traces in many different ways

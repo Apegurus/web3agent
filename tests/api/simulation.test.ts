@@ -79,6 +79,25 @@ describe("simulateTransaction", () => {
     );
   });
 
+  it("counts the coins that the transaction sends when the trace leaves them out", async () => {
+    clientMocks.createPublicClient.mockReturnValue({
+      estimateGas: vi.fn().mockResolvedValue(52000n),
+      request: vi.fn().mockResolvedValue({
+        calls: [{ type: "CALL", from: BASE_USDC, to: SENDER, value: "0x2" }],
+      }),
+    });
+
+    const { simulateTransaction } = await import("../../src/api/simulation.js");
+    const tx = { chainId: 8453, from: SENDER, to: BASE_USDC, data: "0x", value: "5" } as const;
+    await expect(simulateTransaction(tx)).resolves.toMatchObject({
+      balanceChanges: [
+        { symbol: "ETH", amount: "5", direction: "out" },
+        { symbol: "ETH", amount: "2", direction: "in" },
+      ],
+      balanceChangesSource: "trace",
+    });
+  });
+
   it("falls back to static decoding and caches missing debug_traceCall support", async () => {
     const request = vi
       .fn()
