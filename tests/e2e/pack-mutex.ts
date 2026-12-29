@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inject } from "vitest";
 
 /**
  * Cross-process mutex backed by an O_EXCL lock file in tmpdir().
@@ -251,6 +252,10 @@ export function withFileLock<T>(lockPath: string, fn: () => T, options: FileLock
 }
 
 export function withPackLock<T>(fn: () => T): T {
+  // A test file with a temp folder of its own would also get a lock of its own
+  if (LOCK_PATH.startsWith(inject("runFolder"))) {
+    throw new Error("Add this test file to the list in tests/setup.ts");
+  }
   return withFileLock(LOCK_PATH, fn, {
     label: "pack-mutex",
     timeoutMs: TIMEOUT_MS,

@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { withFileLock } from "./pack-mutex.js";
+import { withFileLock, withPackLock } from "./pack-mutex.js";
 
 const roots: string[] = [];
 
@@ -26,6 +26,10 @@ describe("pack mutex", () => {
       const root = roots.pop();
       if (root) rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("doesn't let a test file with its own temp folder use the shared build", () => {
+    expect(() => withPackLock(() => "built")).toThrow("tests/setup.ts");
   });
 
   it("removes the lock after the protected function completes", () => {
