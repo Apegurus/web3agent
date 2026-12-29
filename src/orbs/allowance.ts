@@ -11,12 +11,13 @@ import { getChainById } from "../chains/registry.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { UNLIMITED } from "../policy/spend.js";
 import { countSentTransactions } from "../wallet/sent-transactions.js";
+import { hasRunOut } from "./spot-prepare.js";
 
 /** How long to repeat a question. */
 const ASKING_MS = 15_000;
 
-/** How long to wait for the wallet's earlier transactions. */
-const WAITING_MS = 3 * 60_000;
+/** How long to wait for the wallet's earlier transactions. A dropped one counts for 3 minutes. */
+const WAITING_MS = 3.5 * 60_000;
 
 interface AllowanceRequest {
   chainId: number;
@@ -24,6 +25,8 @@ interface AllowanceRequest {
   token: Hex;
   spender: Hex;
   amount: bigint;
+  /** When the order that needs the allowance runs out, in Unix seconds. */
+  deadline?: number;
 }
 
 interface AllowanceState {
@@ -54,7 +57,8 @@ async function keepAsking<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
-async function raiseAllowance({ chainId, account, token, spender, amount }: AllowanceRequest) {
+async function raiseAllowance(request: AllowanceRequest) {
+  const { chainId, account, token, spender, amount, deadline } = request;
   const chain = getChainById(chainId);
   if (!chain) throw new Error(`Unsupported chain: ${chainId}`);
   const { address } = account;
@@ -65,7 +69,10 @@ async function raiseAllowance({ chainId, account, token, spender, amount }: Allo
     chain,
     transport: (options) => transport({ ...options, retryCount: 0 }),
   });
-  const walletClient = createWalletClientForChain(account, chainId);
+  // An approval must not take the place of a revocation that another tool sends in the meantime
+  const walletClient = createWalletClientForChain(account, chainId, undefined, {
+    isExclusive: true,
+  });
   const erc20 = { address: token, abi: erc20Abi } as const;
   const approval = { ...erc20, functionName: "approve", account } as const;
 
@@ -78,35 +85,39 @@ async function raiseAllowance({ chainId, account, token, spender, amount }: Allo
     });
 
   /**
-   * The allowance in the newest block. Waits until no transaction of the wallet is on its way,
+   * The allowance in the newest block, or null while a transaction of the wallet is on its way,
    * because that could change the allowance.
    */
-  const readState = async (): Promise<AllowanceState> => {
+  const readState = async (): Promise<AllowanceState | null> => {
+    const blockNumber = await keepAsking(() => reader.getBlockNumber({ cacheTime: 0 }));
+    const [allowance, nonce] = await keepAsking(() =>
+      Promise.all([
+        readAllowance(blockNumber),
+        reader.getTransactionCount({ address, blockNumber }),
+      ])
+    );
+    // The node that answers can lag behind, and then it doesn't know what web3agent just sent
+    if (nonce < countSentTransactions(chainId, address)) return null;
+    const state = { allowance, blockNumber, nonce };
+    if (isUnlimited(allowance)) return state;
+    // The approval gets the next number, so nothing else may be waiting for a block
+    const pending = await keepAsking(() =>
+      reader.getTransactionCount({ address, blockTag: "pending" })
+    );
+    return nonce < pending ? null : state;
+  };
+
+  const waitForState = async (): Promise<AllowanceState> => {
     const end = Date.now() + WAITING_MS;
     for (;;) {
-      const blockNumber = await keepAsking(() => reader.getBlockNumber({ cacheTime: 0 }));
-      const [allowance, nonce] = await keepAsking(() =>
-        Promise.all([
-          readAllowance(blockNumber),
-          reader.getTransactionCount({ address, blockNumber }),
-        ])
-      );
-      // The node that answers can lag behind, and then it doesn't know what web3agent just sent
-      if (nonce >= countSentTransactions(chainId, address)) {
-        const state = { allowance, blockNumber, nonce };
-        if (isUnlimited(allowance)) return state;
-        // The approval gets the next number, so nothing else may be waiting for a block
-        const pending = await keepAsking(() =>
-          reader.getTransactionCount({ address, blockTag: "pending" })
-        );
-        if (nonce >= pending) return state;
-      }
+      const state = await readState();
+      if (state && Date.now() < end) return state;
+      await pause();
       if (Date.now() >= end) {
         throw new Error(
-          "Another transaction of this wallet has been waiting for a block for 3 minutes. The allowance can only be changed after it."
+          "Another transaction of this wallet has been waiting for a block for more than 3 minutes. The allowance can only be changed after it."
         );
       }
-      await pause();
     }
   };
 
@@ -145,22 +156,27 @@ async function raiseAllowance({ chainId, account, token, spender, amount }: Allo
     }
   };
 
-  const state = await readState();
+  const state = await waitForState();
   const { allowance, blockNumber } = state;
   if (isUnlimited(allowance)) return;
 
   // Some tokens, such as USDT on Ethereum, only change an allowance that is zero
   const total = allowance + amount;
   const canChange = allowance === 0n || (await keepAsking(() => isAccepted(total, blockNumber)));
+  const isTooLate = () => deadline !== undefined && hasRunOut(deadline);
+  if (isTooLate()) {
+    throw new Error("The order ran out before its approval could be sent. Place it again.");
+  }
   if (canChange) return await change(state, total);
   try {
     await change(state, 0n);
-    const next = await readState();
+    const next = await waitForState();
     // It may have revoked the allowance, and this would bring it back
     if (next.nonce !== state.nonce + 1) {
       throw new Error("Another transaction of this wallet came in between");
     }
-    await change(next, total);
+    // Open swaps and orders need their part back, even when this order ran out in the meantime
+    await change(next, isTooLate() ? allowance : total);
   } catch (e: unknown) {
     throw new Error(
       `${token} only changes an allowance from zero, so the one for ${spender} had to be 0 before it could be ${total}. That failed, so it may be 0 now. Swaps and orders that are still open need ${allowance} of it. ${e}`

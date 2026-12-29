@@ -10,7 +10,7 @@ import {
   getSpotContracts,
   isTrustedSpotSubmitUrl,
 } from "../../orbs/spot-config.js";
-import { prepareSpotOrder } from "../../orbs/spot-prepare.js";
+import { hasRunOut, prepareSpotOrder } from "../../orbs/spot-prepare.js";
 import { type TwapToSpotParamsResult, twapParamsToSpotParams } from "../../orbs/twap-compat.js";
 import { listOrders } from "../../orbs/twap.js";
 import { NO_SPEND, tokenSpend } from "../../policy/spend.js";
@@ -140,13 +140,21 @@ export async function executeSpotOrderNow(
 
     // Last, so an order that can't be signed leaves the allowance as it is
     const { token, spender, amount } = prepared.approval;
+    const { deadline } = prepared.meta;
     await addAllowance({
       chainId,
       account,
       token: token as Hex,
       spender: spender as Hex,
       amount: BigInt(amount),
+      deadline,
     });
+    if (hasRunOut(deadline)) {
+      return formatToolError(
+        "ORBS_ORDER_ERROR",
+        "The order ran out while its approval was on its way, so it was not sent. Place it again."
+      );
+    }
 
     const result = await submitSpotOrder({
       url: prepared.submit.url,

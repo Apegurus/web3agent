@@ -64,6 +64,8 @@ interface Rules {
   filled?: bigint;
   /** How much later the nodes know about blocks and transactions. Only receipts are there at once. */
   lag?: number;
+  /** Lets a transaction take the place of one with the same number that waits for a block. */
+  replaces?: boolean;
   /** What the server does instead of answering, if anything. */
   interfere?: (question: Question) => Promise<Answer | Response | undefined> | undefined;
 }
@@ -103,6 +105,7 @@ function createChain(rules: Rules, chainId = 8453) {
 
   function send(transaction: Hex): Answer {
     const { to, data = "0x", nonce = 0 } = parseTransaction(transaction);
+    if (rules.replaces && sent.length === nonce + 1 && sent[nonce].minedAt > Date.now()) sent.pop();
     if (nonce !== sent.length) return failWith(`nonce ${nonce} instead of ${sent.length}`);
     expect(isAddressEqual(to ?? zeroAddress, TOKEN)).toBe(true);
     const { args } = decodeFunctionData({ abi: erc20Abi, data });
@@ -219,10 +222,9 @@ afterEach(() => {
 
 const swap = (inAmount = "500", chainId = 8453) =>
   prepareSwap({ chainId, fromToken: TOKEN, inAmount, account: mocks.getActiveAccount() });
-const revoke = async () => {
+const revoke = () => {
   const params = { tokenAddress: TOKEN, spenderAddress: PERMIT2_ADDRESS, amount: "0" };
-  const { structuredContent } = await executeApproveTokenSpendingNow({ ...params, chainId: 8453 });
-  return (structuredContent as { data: { txHash: Hex } }).data;
+  return executeApproveTokenSpendingNow({ ...params, chainId: 8453 });
 };
 
 describe("the allowance for an Orbs swap", () => {
@@ -293,7 +295,8 @@ describe("an allowance that something else changes", () => {
   ])("stays revoked when the revocation %s", async (_case, rules, waits) => {
     const { approvals } = createChain({ allowance: 400n, ...rules });
     await withoutWaiting(async () => {
-      const { txHash } = await revoke();
+      const { structuredContent } = await revoke();
+      const { txHash } = (structuredContent as { data: { txHash: Hex } }).data;
       if (waits) await evmWaitForTransaction({ chainId: 8453, txHash });
       await swap();
     });
@@ -307,11 +310,78 @@ describe("an allowance that something else changes", () => {
     expect(approvals.map(({ amount }) => amount)).toEqual([500n]);
   });
 
-  it("stays as it is when another transaction waits for more than three minutes", async () => {
-    const { approvals, addTransaction } = createChain({ allowance: 400n });
-    addTransaction(0n, 10 * MINUTE);
+  it("waits for three and a half minutes, but no longer", async () => {
+    const { approvals, questions, addTransaction } = createChain({ allowance: 400n });
+    addTransaction(0n, 3.5 * MINUTE - 2 * SECOND);
+    await withoutWaiting(swap, 4 * MINUTE);
+    expect(approvals.map(({ amount }) => amount)).toEqual([500n]);
+
+    const end = Date.now() + 3.5 * MINUTE;
+    addTransaction(0n, 3.5 * MINUTE);
+    await expect(withoutWaiting(swap, 4 * MINUTE)).rejects.toThrow("waiting for a block");
+    expect(approvals).toHaveLength(1);
+    expect(questions.at(-1)?.at).toBeLessThan(end);
+  });
+
+  it("stays as it is when the server only says so after that time", async () => {
+    const start = Date.now();
+    const { approvals, addTransaction } = createChain({
+      allowance: 400n,
+      interfere: async ({ at }) => {
+        const isSlow = at - start > 3.4 * MINUTE;
+        if (isSlow) await new Promise((resolve) => setTimeout(resolve, 5 * SECOND));
+        return undefined;
+      },
+    });
+    addTransaction(0n, 3.4 * MINUTE);
     await expect(withoutWaiting(swap, 4 * MINUTE)).rejects.toThrow("waiting for a block");
     expect(approvals).toEqual([]);
+  });
+
+  it.each([
+    ["has been accepted", 0],
+    ["is still on its way to the server", 5 * SECOND],
+  ])("stays revoked when a revocation with the same number %s", async (_case, delay) => {
+    let revocation: ReturnType<typeof revoke> | undefined;
+    let isSent = false;
+    const { approvals, getAllowance } = createChain({
+      allowance: 400n,
+      replaces: true,
+      interfere: async ({ method }) => {
+        // The first request of the approval itself
+        if (method === "eth_fillTransaction" && !revocation) {
+          revocation = revoke();
+          await (delay ? vi.waitUntil(() => isSent) : revocation);
+        }
+        if (method === "eth_sendRawTransaction") {
+          isSent = true;
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+        return undefined;
+      },
+    });
+    await expect(withoutWaiting(swap)).rejects.toThrow("just sent with the same nonce");
+    expect((await revocation)?.isError).toBe(false);
+    expect(approvals.map(({ amount }) => amount)).toEqual([0n]);
+    expect(getAllowance()).toBe(0n);
+  });
+
+  it("doesn't let a revocation get lost that has the number of an approval", async () => {
+    // The node doesn't know the approval yet, so it gives its number away again
+    const { approvals, getAllowance } = createChain({
+      allowance: 400n,
+      replaces: true,
+      lag: 5 * SECOND,
+    });
+    const swapping = swap();
+    await vi.waitFor(() => expect(approvals).toHaveLength(1));
+    expect((await revoke()).structuredContent).toMatchObject({
+      error: { message: expect.stringContaining("just sent with the same nonce") },
+    });
+    await withoutWaiting(() => swapping);
+    expect((await revoke()).isError).toBe(false);
+    expect(approvals.map(({ amount }) => amount)).toEqual([900n, 0n]);
+    expect(getAllowance()).toBe(0n);
   });
 
   it("isn't overwritten by an approval that comes a moment later", async () => {
@@ -487,6 +557,26 @@ describe("the allowance for an Orbs order", () => {
     expect(signTypedData).toHaveBeenCalledOnce();
     expect(approvals).toEqual([]);
   });
+
+  it.each([
+    ["earlier transactions take too long", refusal, 60, 90 * SECOND, []],
+    ["its approval takes too long", undefined, 1, 0, [900n]],
+    // Open orders get their part back
+    ["a reset takes too long", refusal, 1, 0, [0n, 400n]],
+  ])(
+    "isn't enough when the order runs out because %s",
+    async (_case, answerChange, expiry, waits, amounts) => {
+      const { approvals, addTransaction } = createChain({ allowance: 400n, answerChange });
+      if (waits) addTransaction(400n, waits);
+      const params = { ...order, toMinAmount: "1", expiry };
+      const placed = await withoutWaiting(() => executeSpotOrderNow(params), 2 * MINUTE);
+      expect(placed.structuredContent).toMatchObject({
+        error: { message: expect.stringContaining("The order ran out") },
+      });
+      expect(approvals.map(({ amount }) => amount)).toEqual(amounts);
+      expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
+    }
+  );
 
   it("needs no change when it is unlimited", async () => {
     const { approvals } = createChain({ allowance: maxUint256 });
