@@ -248,11 +248,21 @@ jobs:
           fi
 
       - name: Publish exact tarball through npm OIDC
+        id: publish
         if: steps.preflight.outputs.publish == 'true'
+        # The checks of a newer merge take longer than this, so its version is published after this one
+        timeout-minutes: 5
         env:
           DIST_TAG: ${{ needs.package_npm.outputs.dist_tag }}
           TARBALL: ${{ needs.package_npm.outputs.tarball }}
         run: |
+          remote_sha=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${GITHUB_REF_NAME}" | cut -f1)
+          test -n "$remote_sha"
+          if [ "$remote_sha" != "$GITHUB_SHA" ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           env -u NPM_TOKEN -u NODE_AUTH_TOKEN npm publish ".release/${TARBALL}" \
             --ignore-scripts \
             --registry=https://registry.npmjs.org/ \
@@ -261,7 +271,7 @@ jobs:
             --provenance
 
       - name: Verify npm channel
-        if: steps.preflight.outputs.superseded != 'true'
+        if: steps.preflight.outputs.superseded != 'true' && steps.publish.outputs.superseded != 'true'
         env:
           DIST_TAG: ${{ needs.package_npm.outputs.dist_tag }}
           EXPECTED_INTEGRITY: ${{ needs.package_npm.outputs.integrity }}
