@@ -17,7 +17,7 @@ function isUnconfirmed(error: unknown): boolean {
 
 /** The error for a transaction that should be confirmed but couldn't be checked. */
 export function toVerificationError(
-  action: PreparedTransactionAction,
+  actionId: string,
   txHash: string,
   error: unknown
 ): Web3AgentError {
@@ -25,13 +25,13 @@ export function toVerificationError(
   if (isUnconfirmed(error)) {
     return new Web3AgentError({
       code: "TRANSACTION_PENDING",
-      message: `The transaction of action ${action.id} (${txHash}) isn't confirmed yet. Don't send it again. Try again when it is confirmed.`,
+      message: `The transaction of action ${actionId} (${txHash}) isn't confirmed yet. Don't send it again. Try again when it is confirmed.`,
       cause: error,
     });
   }
   return new Web3AgentError({
     code: "INVALID_PARAMS",
-    message: `Failed to verify transaction result for action ${action.id}`,
+    message: `Failed to verify transaction result for action ${actionId}`,
     cause: error,
   });
 }
@@ -79,6 +79,6 @@ export async function getConfirmedReceipt(
 
     return receipt;
   } catch (error: unknown) {
-    throw toVerificationError(action, result.txHash, error);
+    throw toVerificationError(action.id, result.txHash, error);
   }
 }

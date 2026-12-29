@@ -33,7 +33,7 @@ export async function assertConfirmedLifiPermit2Transaction(
     return await client.getTransaction({ hash });
   };
   const transaction = await read().catch((error: unknown) => {
-    throw toVerificationError(finalAction, hash, error);
+    throw toVerificationError(finalAction.id, hash, error);
   });
   if (
     transaction.to?.toLowerCase() !== finalization.permit2Proxy.toLowerCase() ||
