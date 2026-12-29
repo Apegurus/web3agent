@@ -34,6 +34,7 @@ import {
   executeApproveTokenSpendingNow,
 } from "../../../src/tools/evm/handlers.js";
 import { executeSpotOrderNow } from "../../../src/tools/orbs/orders.js";
+import { limitSigningTime, withSigningTime } from "../../../src/wallet/signing-time.js";
 
 const TOKEN = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const WETH = "0x4200000000000000000000000000000000000006";
@@ -595,6 +596,17 @@ describe("the allowance for an Orbs order", () => {
       expect(mocks.submitSpotOrder).not.toHaveBeenCalled();
     }
   );
+
+  it("comes back after a reset, although the time to sign is over", async () => {
+    mocks.getActiveAccount.mockReturnValue(limitSigningTime(mocks.getActiveAccount()));
+    const { approvals } = createChain({ allowance: 400n, answerChange: refusal });
+    const placeLate = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10 * MINUTE - SECOND));
+      return await executeSpotOrderNow(order);
+    };
+    await withoutWaiting(() => withSigningTime(placeLate), 11 * MINUTE);
+    expect(approvals.map(({ amount }) => amount)).toEqual([0n, 900n]);
+  });
 
   it("needs no change when it is unlimited", async () => {
     const { approvals } = createChain({ allowance: maxUint256 });

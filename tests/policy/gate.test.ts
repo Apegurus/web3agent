@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { parseEther } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getBalance: vi.fn(),
@@ -24,6 +25,7 @@ import {
   getSpendWindow,
   resetSpendRecords,
 } from "../../src/policy/spend-tracker.js";
+import { limitSigningTime } from "../../src/wallet/signing-time.js";
 
 let wallet = "";
 let walletCount = 0;
@@ -55,7 +57,25 @@ beforeEach(() => {
   mocks.getWalletState.mockReturnValue({ address: wallet });
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("runWithinLimits", () => {
+  it("lets a write sign for ten minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const account = limitSigningTime(privateKeyToAccount(generatePrivateKey()));
+    const signAfter = (minutes: number) =>
+      runWithinLimits(spending(1), async () => {
+        vi.advanceTimersByTime(minutes * 60_000);
+        await account.signMessage?.({ message: "hello" });
+        return done;
+      });
+    expect(await signAfter(9)).toBe(done);
+    await expect(signAfter(10)).rejects.toThrow("more than 10 minutes ago");
+    expect(getRecentRecords()).toHaveLength(1);
+  });
+
   it("counts what a write spends when it succeeds", async () => {
     expect(await runWithinLimits(spending(40), async () => done)).toBe(done);
     expect(getRecentRecords()).toMatchObject([

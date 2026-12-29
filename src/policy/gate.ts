@@ -4,6 +4,7 @@ import { getConfig } from "../config/env.js";
 import { getPublicClientCached } from "../evm/services.js";
 import { formatToolError } from "../utils/errors.js";
 import { getWalletState } from "../wallet/persistence.js";
+import { withSigningTime } from "../wallet/signing-time.js";
 import { getUsableCoins, setCoinsAside } from "./coin-ledger.js";
 import { resolvePolicy } from "./config.js";
 import { evaluatePolicy } from "./engine.js";
@@ -97,7 +98,7 @@ export async function runWithinLimits(
 
   let succeeded = false;
   try {
-    const result = await run();
+    const result = await withSigningTime(run);
     succeeded = !result.isError;
     return result;
   } finally {

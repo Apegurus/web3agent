@@ -11,6 +11,7 @@ import { getChainById } from "../chains/registry.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { UNLIMITED } from "../policy/spend.js";
 import { countSentTransactions } from "../wallet/sent-transactions.js";
+import { withSigningTime } from "../wallet/signing-time.js";
 import { hasRunOut } from "./spot-prepare.js";
 
 /** How long to repeat a question. */
@@ -178,8 +179,9 @@ async function raiseAllowance(request: AllowanceRequest) {
     if (next.nonce !== state.nonce + 1) {
       throw new Error("Another transaction of this wallet came in between");
     }
-    // Open swaps and orders need their part back, even when this order ran out in the meantime
-    await change(next, isTooLate() ? allowance : total);
+    // Open swaps and orders need their part back, even when this order ran out or the time to sign
+    // is over
+    await withSigningTime(() => change(next, isTooLate() ? allowance : total));
   } catch (e: unknown) {
     throw new Error(
       `${token} only changes an allowance from zero, so the one for ${spender} had to be 0 before it could be ${total}. That failed, so it may be 0 now. Swaps and orders that are still open need ${allowance} of it. ${e}`

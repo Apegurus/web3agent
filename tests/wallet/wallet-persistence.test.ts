@@ -96,7 +96,7 @@ describe("wallet persistence backend delegation", () => {
     expect(initialize).toHaveBeenCalledWith(initConfig);
 
     expect(persistence.getWalletState()).toEqual(TEST_STATE);
-    expect(persistence.getActiveAccount()).toBe(TEST_ACCOUNT);
+    expect(persistence.getActiveAccount().address).toBe(TEST_ACCOUNT.address);
     await expect(persistence.activateWallet(activateParams)).resolves.toEqual(TEST_STATE);
     expect(activate).toHaveBeenCalledWith(activateParams);
     await persistence.deactivateWallet();
