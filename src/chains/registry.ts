@@ -40,6 +40,11 @@ for (const chain of CHAINS_BY_ID.values()) {
   CHAINS_BY_NAME.set(name, chain);
 }
 
+/** Every chain web3agent knows, in the order of their IDs. */
+export function listChains(): Chain[] {
+  return [...CHAINS_BY_ID.values()].sort((a, b) => a.id - b.id);
+}
+
 export function getChainById(id: number): Chain | undefined {
   return CHAINS_BY_ID.get(id);
 }

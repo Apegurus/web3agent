@@ -7,9 +7,8 @@ import {
   type PublicClient,
   zeroAddress,
 } from "viem";
-import * as viemChains from "viem/chains";
 import type { ZodType } from "zod";
-import { getChainName, getRequiredChain } from "../../chains/registry.js";
+import { getChainName, getRequiredChain, listChains } from "../../chains/registry.js";
 import { createWalletClientForChain } from "../../config/wallet-factory.js";
 import {
   ERC20_BALANCE_ABI,
@@ -20,7 +19,6 @@ import {
   formatUnits,
   getPublicClientCached,
   getTokenMetadata,
-  isSupported,
   listRegisteredAbis,
   parseAbiJson,
   parseEther,
@@ -229,18 +227,11 @@ export async function evmGetSupportedNetworks(
   _params: Record<string, unknown>
 ): Promise<CallToolResult> {
   return withToolErrorHandler("EVM_GET_SUPPORTED_NETWORKS_ERROR", async () => {
-    const byId = new Map<number, { chainId: number; name: string; nativeCurrency: string }>();
-    for (const value of Object.values(viemChains)) {
-      if (!value || typeof value !== "object" || !("id" in value) || !("name" in value)) continue;
-      const chain = value as { id: number; name: string; nativeCurrency?: { symbol?: string } };
-      if (!isSupported(chain.id)) continue;
-      byId.set(chain.id, {
-        chainId: chain.id,
-        name: chain.name,
-        nativeCurrency: chain.nativeCurrency?.symbol ?? "UNKNOWN",
-      });
-    }
-    const networks = [...byId.values()].sort((a, b) => a.chainId - b.chainId);
+    const networks = listChains().map(({ id, name, nativeCurrency }) => ({
+      chainId: id,
+      name,
+      nativeCurrency: nativeCurrency.symbol,
+    }));
     return formatToolResponse({ count: networks.length, networks });
   });
 }
