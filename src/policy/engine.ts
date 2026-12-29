@@ -1,4 +1,5 @@
 import {
+  type RuleResult,
   evaluateDailyLimit,
   evaluateHourlyLimit,
   evaluateMinReserve,
@@ -6,133 +7,64 @@ import {
   evaluateX402Limit,
 } from "./rules.js";
 import { getSpendWindow } from "./spend-tracker.js";
-import type {
-  PolicyAction,
-  PolicyDecision,
-  RiskLevel,
-  SpendWindow,
-  TreasuryPolicy,
-} from "./types.js";
+import type { PolicyAction, PolicyDecision, SpendWindow, TreasuryPolicy } from "./types.js";
 
 export interface PolicyEvaluationRequest {
   toolName: string;
-  riskLevel: RiskLevel;
-  estimatedUsd: number | null;
-  walletBalanceUsd?: number | null;
-  requiresWalletBalance?: boolean;
+  /** Dollar value. null when nobody can say, 0 when nothing but network fees leaves. */
+  usd: number | null;
+  /** The part of the value that is known. */
+  knownUsd: number;
+  /** The part paid in the chain's own coin, which the reserve protects. */
+  nativeUsd: number;
+  /** Balance of that coin. null when it could not be read. */
+  walletBalanceUsd: number | null;
+  /** True when the write waits for approval, or just got it. */
+  approval: boolean;
 }
 
-function buildDecision(
-  action: PolicyAction,
-  reasonCode: string,
-  message: string,
-  request: PolicyEvaluationRequest,
-  spend: SpendWindow,
-  policy: TreasuryPolicy
-): PolicyDecision {
-  return {
-    action,
-    reasonCode,
-    message,
-    riskLevel: request.riskLevel,
-    toolName: request.toolName,
-    currentSpend: spend,
-    appliedPolicy: policy,
-  };
+function findBrokenRule(
+  policy: TreasuryPolicy,
+  { toolName, knownUsd, nativeUsd, walletBalanceUsd }: PolicyEvaluationRequest,
+  spend: SpendWindow
+): RuleResult | null {
+  if (knownUsd === 0) return null;
+  return (
+    evaluateX402Limit(policy, knownUsd, toolName) ??
+    evaluateSingleTransactionLimit(policy, knownUsd, toolName) ??
+    evaluateHourlyLimit(policy, knownUsd, spend, toolName) ??
+    evaluateDailyLimit(policy, knownUsd, spend, toolName) ??
+    (nativeUsd > 0 ? evaluateMinReserve(policy, nativeUsd, walletBalanceUsd, toolName) : null)
+  );
 }
 
 export function evaluatePolicy(
   policy: TreasuryPolicy,
   request: PolicyEvaluationRequest
 ): PolicyDecision {
+  const { toolName, usd, approval } = request;
   const spend = getSpendWindow();
+  const decide = (action: PolicyAction, reasonCode: string, message: string): PolicyDecision => ({
+    action,
+    reasonCode,
+    message,
+    toolName,
+    currentSpend: spend,
+    appliedPolicy: policy,
+  });
 
-  if (!policy.enabled) {
-    return buildDecision(
-      "allow",
-      "POLICY_DISABLED",
-      "Treasury policy is disabled",
-      request,
-      spend,
-      policy
-    );
-  }
+  if (!policy.enabled) return decide("allow", "POLICY_DISABLED", "Spending limits are off");
+  if (usd === 0) return decide("allow", "NO_SPEND", `${toolName}: spends network fees at most`);
 
-  if (request.riskLevel === "safe") {
-    return buildDecision(
-      "allow",
-      "SAFE_TOOL",
-      "Read-only tools are always allowed",
-      request,
-      spend,
-      policy
-    );
-  }
+  const broken = findBrokenRule(policy, request, spend);
+  if (broken) return decide(broken.action, broken.reasonCode, broken.message);
 
-  if (request.estimatedUsd === null) {
-    // Financial tools MUST have an enforceable USD estimate.
-    // null means the estimator couldn't parse the tool's args — deny to prevent bypass.
-    if (request.riskLevel === "financial") {
-      return buildDecision(
+  if (usd !== null) return decide("allow", "ALLOWED", "Within the spending limits");
+  return approval
+    ? decide("allow", "VALUE_UNKNOWN", `${toolName}: value unknown, so it needs approval`)
+    : decide(
         "deny",
-        "UNESTIMABLE_FINANCIAL_WRITE",
-        `${request.toolName}: cannot estimate USD value for financial tool — spend limits cannot be enforced`,
-        request,
-        spend,
-        policy
+        "VALUE_UNKNOWN",
+        `${toolName}: nobody can say how much it takes, so the spending limits can't be checked. With approvals on (CONFIRM_WRITES=true) it would ask instead.`
       );
-    }
-    // Non-financial tools (destructive, etc.) with no token amount are gas-only.
-    return buildDecision(
-      "allow",
-      "GAS_ONLY",
-      `${request.toolName}: gas-only operation — no token amount to enforce`,
-      request,
-      spend,
-      policy
-    );
-  }
-
-  if (request.estimatedUsd === 0) {
-    return buildDecision(
-      "deny",
-      "USD_ESTIMATION_FAILED",
-      `${request.toolName}: USD estimation failed — cannot verify spend limits for ${request.riskLevel} tool`,
-      request,
-      spend,
-      policy
-    );
-  }
-
-  const estimatedUsd = request.estimatedUsd;
-  const requiresWalletBalance = request.requiresWalletBalance !== false;
-
-  const rules = [
-    () => evaluateX402Limit(policy, estimatedUsd, request.toolName),
-    () => evaluateSingleTransactionLimit(policy, estimatedUsd, request.toolName),
-    () => evaluateHourlyLimit(policy, estimatedUsd, spend, request.toolName),
-    () => evaluateDailyLimit(policy, estimatedUsd, spend, request.toolName),
-  ];
-
-  if (requiresWalletBalance) {
-    rules.push(() =>
-      evaluateMinReserve(policy, estimatedUsd, request.walletBalanceUsd ?? null, request.toolName)
-    );
-  }
-
-  for (const rule of rules) {
-    const result = rule();
-    if (result?.action === "deny") {
-      return buildDecision("deny", result.reasonCode, result.message, request, spend, policy);
-    }
-  }
-
-  return buildDecision(
-    "allow",
-    "ALLOWED",
-    "All treasury policy checks passed",
-    request,
-    spend,
-    policy
-  );
 }

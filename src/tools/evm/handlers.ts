@@ -1,8 +1,15 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { AbiFunction, Address, Chain, Hex, PublicClient } from "viem";
+import {
+  type AbiFunction,
+  type Address,
+  type Chain,
+  type Hex,
+  type PublicClient,
+  zeroAddress,
+} from "viem";
 import * as viemChains from "viem/chains";
 import type { ZodType } from "zod";
-import { getRequiredChain } from "../../chains/registry.js";
+import { getChainName, getRequiredChain } from "../../chains/registry.js";
 import { createWalletClientForChain } from "../../config/wallet-factory.js";
 import {
   ERC20_BALANCE_ABI,
@@ -21,11 +28,12 @@ import {
   resolveAbiFunction,
   resolveAddressOrEns,
 } from "../../evm/services.js";
+import { UNKNOWN_SPEND, tokenSpend } from "../../policy/spend.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { serializeBigInts } from "../../utils/serialize.js";
 import { requireActiveWallet, withToolErrorHandler } from "../../utils/tool-helpers.js";
 import { validateInput } from "../../utils/validation.js";
-import { executeWrite } from "../../utils/write.js";
+import { executeWrite, showInApproval } from "../../utils/write.js";
 import { registerExecutor } from "../../wallet/confirmation.js";
 import { getActiveAccount, getWalletState } from "../../wallet/persistence.js";
 import { resolveToolChainId } from "../shared/chain-context.js";
@@ -702,14 +710,22 @@ export async function evmMulticall(params: Record<string, unknown>): Promise<Cal
 }
 
 export async function evmWriteContract(params: Record<string, unknown>): Promise<CallToolResult> {
-  const v = validateInput(evmWriteContractSchema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_WRITE_CONTRACT_ERROR", async () => {
+    const v = validateInput(evmWriteContractSchema, params);
+    if (!v.success) return v.error;
 
-  return executeWrite({
-    toolName: "evm_write_contract",
-    description: `Write contract function ${v.data.functionName} on ${v.data.contractAddress}`,
-    params: { ...v.data } as Record<string, unknown>,
-    executor: executeWriteContractNow,
+    const { contractAddress, functionName, args = [], value } = v.data;
+    const chainId = resolveToolChainId(v.data.chainId);
+    const coins = [{ token: zeroAddress, amount: parseEther(value ?? "0").toString() }];
+
+    return executeWrite({
+      toolName: "evm_write_contract",
+      description: `Write contract function ${functionName} on ${contractAddress} (${getChainName(chainId)}) with ${showInApproval(args)}`,
+      params: { ...v.data, chainId },
+      executor: executeWriteContractNow,
+      // Whatever it sends along, the contract can also take tokens that it may spend
+      spend: value ? { kind: "tokens", chainId, amounts: coins, partial: true } : UNKNOWN_SPEND,
+    });
   });
 }
 
@@ -770,14 +786,19 @@ export async function executeWriteContractNow(
 }
 
 export async function evmTransferNative(params: Record<string, unknown>): Promise<CallToolResult> {
-  const v = validateInput(evmTransferNativeSchema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_TRANSFER_NATIVE_ERROR", async () => {
+    const v = validateInput(evmTransferNativeSchema, params);
+    if (!v.success) return v.error;
+    const { to, amount } = v.data;
+    const chainId = resolveToolChainId(v.data.chainId);
 
-  return executeWrite({
-    toolName: "evm_transfer_native",
-    description: `Transfer ${v.data.amount} native tokens to ${v.data.to}`,
-    params: { ...v.data } as Record<string, unknown>,
-    executor: executeTransferNativeNow,
+    return executeWrite({
+      toolName: "evm_transfer_native",
+      description: `Transfer ${amount} native tokens to ${to}`,
+      params: { ...v.data, chainId },
+      executor: executeTransferNativeNow,
+      spend: tokenSpend(chainId, zeroAddress, parseEther(amount).toString()),
+    });
   });
 }
 
@@ -810,14 +831,20 @@ export async function executeTransferNativeNow(
 }
 
 export async function evmTransferErc20(params: Record<string, unknown>): Promise<CallToolResult> {
-  const v = validateInput(evmTransferErc20Schema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_TRANSFER_ERC20_ERROR", async () => {
+    const v = validateInput(evmTransferErc20Schema, params);
+    if (!v.success) return v.error;
+    const { to, amount } = v.data;
+    const chainId = resolveToolChainId(v.data.chainId);
+    const tokenAddress = await resolveAddressOrEns(v.data.tokenAddress, chainId);
 
-  return executeWrite({
-    toolName: "evm_transfer_erc20",
-    description: `Transfer ${v.data.amount} ERC-20 units to ${v.data.to}`,
-    params: { ...v.data } as Record<string, unknown>,
-    executor: executeTransferErc20Now,
+    return executeWrite({
+      toolName: "evm_transfer_erc20",
+      description: `Transfer ${amount} ERC-20 units to ${to}`,
+      params: { ...v.data, chainId, tokenAddress },
+      executor: executeTransferErc20Now,
+      spend: tokenSpend(chainId, tokenAddress, amount),
+    });
   });
 }
 
@@ -855,14 +882,21 @@ export async function executeTransferErc20Now(
 export async function evmApproveTokenSpending(
   params: Record<string, unknown>
 ): Promise<CallToolResult> {
-  const v = validateInput(evmApproveTokenSchema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_APPROVE_TOKEN_ERROR", async () => {
+    const v = validateInput(evmApproveTokenSchema, params);
+    if (!v.success) return v.error;
+    const { spenderAddress, amount } = v.data;
+    const chainId = resolveToolChainId(v.data.chainId);
+    const tokenAddress = await resolveAddressOrEns(v.data.tokenAddress, chainId);
 
-  return executeWrite({
-    toolName: "evm_approve_token_spending",
-    description: `Approve ${v.data.amount} token units for spender ${v.data.spenderAddress}`,
-    params: { ...v.data } as Record<string, unknown>,
-    executor: executeApproveTokenSpendingNow,
+    return executeWrite({
+      toolName: "evm_approve_token_spending",
+      description: `Approve ${amount} token units for spender ${spenderAddress}`,
+      params: { ...v.data, chainId, tokenAddress },
+      executor: executeApproveTokenSpendingNow,
+      // The spender can take the approved amount at any time, so it counts as spent.
+      spend: tokenSpend(chainId, tokenAddress, amount),
+    });
   });
 }
 
@@ -903,9 +937,10 @@ export async function evmSignMessage(params: Record<string, unknown>): Promise<C
 
   return executeWrite({
     toolName: "evm_sign_message",
-    description: `Sign arbitrary message (${v.data.message.length} chars)`,
-    params: { ...v.data } as Record<string, unknown>,
+    description: `Sign message ${showInApproval(v.data.message)}`,
+    params: { ...v.data },
     executor: executeSignMessageNow,
+    spend: UNKNOWN_SPEND,
   });
 }
 
@@ -933,14 +968,19 @@ export async function executeSignMessageNow(
 }
 
 export async function evmSignTypedData(params: Record<string, unknown>): Promise<CallToolResult> {
-  const v = validateInput(evmSignTypedDataSchema, params);
-  if (!v.success) return v.error;
+  return withToolErrorHandler("EVM_SIGN_TYPED_DATA_ERROR", async () => {
+    const v = validateInput(evmSignTypedDataSchema, params);
+    if (!v.success) return v.error;
+    const domain = parseJsonString(v.data.domainJson, "domainJson");
+    const message = parseJsonString(v.data.messageJson, "messageJson");
 
-  return executeWrite({
-    toolName: "evm_sign_typed_data",
-    description: `Sign EIP-712 typed data for primaryType ${v.data.primaryType}`,
-    params: { ...v.data } as Record<string, unknown>,
-    executor: executeSignTypedDataNow,
+    return executeWrite({
+      toolName: "evm_sign_typed_data",
+      description: `Sign EIP-712 typed data ${v.data.primaryType} ${showInApproval({ domain, message })}`,
+      params: { ...v.data },
+      executor: executeSignTypedDataNow,
+      spend: UNKNOWN_SPEND,
+    });
   });
 }
 

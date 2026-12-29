@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chainIdOptionalSchema } from "../../api/schemas/common.js";
+import { chainIdOptionalSchema, tokenUnits } from "../../api/schemas/common.js";
 
 export const acpVCreateJobSchema = z.object({
   provider: z.string().describe("Provider wallet address"),
@@ -7,8 +7,7 @@ export const acpVCreateJobSchema = z.object({
   description: z.string().describe("Job description / metadata"),
   expiryDuration: z.number().describe("Job expiry in seconds from now"),
   paymentToken: z.string().optional().describe("ERC-20 payment token address (defaults to USDC)"),
-  budget: z
-    .string()
+  budget: tokenUnits("budget")
     .optional()
     .describe("Initial budget in token smallest units (default 0, set later via acp_set_budget)"),
   chainId: chainIdOptionalSchema,
@@ -16,14 +15,14 @@ export const acpVCreateJobSchema = z.object({
 
 export const acpVSetBudgetSchema = z.object({
   jobId: z.number().describe("Job ID"),
-  amount: z.string().describe("Budget amount in token smallest units"),
+  amount: tokenUnits("amount").describe("Budget amount in token smallest units"),
   paymentToken: z.string().optional().describe("Payment token address (defaults to USDC)"),
   chainId: chainIdOptionalSchema,
 });
 
 export const acpVFundJobSchema = z.object({
   jobId: z.number().describe("Job ID"),
-  amount: z.string().describe("Funding amount in token smallest units"),
+  amount: tokenUnits("amount").describe("Funding amount in token smallest units"),
   expiredAt: z
     .number()
     .optional()

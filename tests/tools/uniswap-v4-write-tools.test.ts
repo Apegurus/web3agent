@@ -9,6 +9,9 @@ const wallet = vi.hoisted(() => ({
 }));
 const reconciliation = vi.hoisted(() => ({ reconcile: vi.fn() }));
 
+vi.mock("../../src/config/env.js", () => ({
+  getConfig: vi.fn(() => ({ chainId: 4663 })),
+}));
 vi.mock("../../src/utils/atomic-write.js", () => ({
   atomicWriteJson: vi.fn().mockResolvedValue(undefined),
 }));
@@ -51,6 +54,7 @@ vi.mock("../../src/uniswap-v4/reconcile-confirmed.js", () => ({
   reconcileUniswapV4ConfirmedReceipt: (...args: unknown[]) => reconciliation.reconcile(...args),
 }));
 
+import { NO_SPEND } from "../../src/policy/spend.js";
 import { executeUniswapV4WritePlan } from "../../src/tools/uniswap-v4/write-executor.js";
 import { toPublicUniswapV4Deployment } from "../../src/tools/uniswap-v4/write-planner.js";
 import { hashUniswapV4WritePlan } from "../../src/tools/uniswap-v4/write-plans.js";
@@ -124,7 +128,7 @@ describe("Uniswap v4 server-wallet writes", () => {
       description: "Mint Uniswap v4 position",
       executor: executeUniswapV4WritePlan,
       params: plan,
-      riskLevel: "financial",
+      spend: NO_SPEND,
       toolName: "uniswap_v4_mint_position",
     });
     const queuedPayload = text(queued);

@@ -152,6 +152,11 @@ export interface SpotPreparedOrder {
   query: { url: string };
 }
 
+/** Whether an order ran out, for example while its approval waited for earlier transactions. */
+export function hasRunOut(deadline: number): boolean {
+  return Date.now() >= deadline * 1_000;
+}
+
 /* ---------- Main function ---------- */
 
 export function prepareSpotOrder(params: SpotOrderParams): SpotPreparedOrder {

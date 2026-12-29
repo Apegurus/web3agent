@@ -45,7 +45,7 @@ importers:
         specifier: ^2.35.0
         version: 2.35.0
       ccxt:
-        specifier: ^4.5.3
+        specifier: 4.5.48
         version: 4.5.48(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       viem:
         specifier: ^2.55.4

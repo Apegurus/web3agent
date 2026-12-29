@@ -32,6 +32,12 @@ vi.mock("../../src/x402/client.js", () => ({
 
 vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({}) }));
 
+// A token contract can call itself anything
+vi.mock("../../src/evm/services.js", () => ({
+  getPublicClientCached: vi.fn(),
+  getTokenMetadata: async () => ({ symbol: "USDC", decimals: 6 }),
+}));
+
 vi.mock("../../src/policy/config.js", async () => {
   const { DEFAULT_TREASURY_POLICY } = await import("../../src/policy/types.js");
   return { resolvePolicy: () => DEFAULT_TREASURY_POLICY };
@@ -88,18 +94,18 @@ function fetchTool(): ToolDefinition {
 }
 
 /** Calls x402_fetch for a URL whose server asks for one of these payments. */
-async function fetchWithOffers(accepts: unknown[]) {
+async function fetchWithOffers(accepts: unknown[], url = "https://example.com/api") {
   const { probePaymentRequirements } = await import("../../src/x402/client.js");
   vi.mocked(probePaymentRequirements).mockResolvedValueOnce({
     requirements: mockPaymentRequired(accepts),
     probeResponse: new Response("", { status: 402 }),
     // biome-ignore lint/suspicious/noExplicitAny: servers can send malformed offers
   } as any);
-  return fetchTool().handler({ url: "https://example.com/api" });
+  return fetchTool().handler({ url });
 }
 
-async function queuePayment(accepts: unknown[]) {
-  const result = await fetchWithOffers(accepts);
+async function queuePayment(accepts: unknown[], url?: string) {
+  const result = await fetchWithOffers(accepts, url);
   const { id } = JSON.parse(result.content[0].text as string);
   return confirmationQueue.list().find((operation) => operation.id === id);
 }
@@ -208,23 +214,34 @@ describe("x402_fetch — confirmation gating", () => {
     expect(vi.mocked(createX402Client)).toHaveBeenCalledWith(137, usdcOnPolygon);
   });
 
-  it("names the token, amount and network in the approval", async () => {
+  it("names the token, amount, network and value in the approval", async () => {
     const queued = await queuePayment([usdcOnBase]);
 
     expect(queued?.description).toBe(
-      `Pay 0.01 USDC (10000 units of ${usdcOnBase.asset}) on Base (eip155:8453) to access https://example.com/api`
+      `Pay 10000 units of ${usdcOnBase.asset} on eip155:8453 to access https://example.com/api (0.01 USDC on Base, about $0.01)`
     );
     expect(queued?.params.approvedPayment).toEqual(approvedUsdc);
+    expect(queued?.spend).toEqual({
+      kind: "tokens",
+      chainId: 8453,
+      amounts: [{ token: usdcOnBase.asset, amount: "10000" }],
+    });
   });
 
-  it("shows the contract and the raw amount of a token it doesn't know", async () => {
+  it("says that the value of a token without a price is unknown", async () => {
     const asset = "0x1111111111111111111111111111111111111111";
 
     const queued = await queuePayment([{ ...usdcOnBase, asset }]);
 
-    expect(queued?.description).toContain(
-      `Pay 10000 units of token ${asset} on Base (eip155:8453)`
+    expect(queued?.description).toBe(
+      `Pay 10000 units of ${asset} on eip155:8453 to access https://example.com/api (0.01 USDC (${asset}) on Base, value unknown)`
     );
+  });
+
+  it("keeps a URL apart from the words around it", async () => {
+    const queued = await queuePayment([usdcOnBase], "https://example.com/ (0 USDC, free)");
+
+    expect(queued?.description).toContain("to access https://example.com/%20(0%20USDC,%20free) (");
   });
 
   it("queues nothing when the price can't be checked", async () => {

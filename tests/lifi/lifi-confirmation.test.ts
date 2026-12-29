@@ -45,6 +45,20 @@ vi.mock("@lifi/sdk", () => ({
   executeRoute: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("../../src/config/env.js", () => ({
+  getConfig: () => ({ chainId: 1 }),
+  tryGetConfig: () => ({ chainId: 1 }),
+}));
+
+vi.mock("../../src/tokens/pricing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/tokens/pricing.js")>()),
+  getTokenPriceUsd: async () => 50,
+}));
+
+vi.mock("../../src/evm/services.js", () => ({
+  getPublicClientCached: () => ({ getBalance: async () => 2n * 10n ** 18n }),
+}));
+
 vi.mock("../../src/wallet/persistence.js", () => ({
   getWalletState: vi.fn().mockReturnValue({
     mode: "private-key",
@@ -78,13 +92,15 @@ describe("lifi_execute_bridge — confirmation gating", () => {
       fromChainId: 1,
       toChainId: 8453,
       fromToken: "0x0000000000000000000000000000000000000000",
-      toToken: "0x0000000000000000000000000000000000000000",
+      toToken: "0x2222222222222222222222222222222222222222",
       fromAmount: "1000000000000000000",
     });
     expect(result.isError).toBe(false);
     const parsed = JSON.parse(result.content[0].text as string);
     expect(parsed.status).toBe("pending_confirmation");
     expect(parsed.id).toBeTruthy();
+    expect(parsed.summary).toContain("1 ETH on Ethereum, about $50.00");
+    expect(parsed.summary).toContain("→ 0x2222222222222222222222222222222222222222 on Base");
     expect(parsed.summary).toContain("confirm with ID");
   });
 

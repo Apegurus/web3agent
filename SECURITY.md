@@ -39,7 +39,7 @@ If you explicitly accept that wallet secrets may be visible to the agent and inf
 
 ## Write Confirmation
 
-All state-changing operations (swaps, bridges, transfers, wallet activation/deactivation) are queued by default. The agent must call `transaction_confirm(id)` to execute.
+All state-changing operations (swaps, bridges, transfers, wallet activation and deletion) are queued by default. The agent must call `transaction_confirm(id)` to execute.
 
 - Pending operations are stored in `~/.web3agent/pending-ops.json` (mode 0600)
 - Operations expire after 30 minutes (configurable via `CONFIRM_TTL_MINUTES`)
@@ -62,6 +62,16 @@ Key implications:
 - Do not rely solely on the MCP confirmation queue as a security gate
 
 **Future improvement:** Session-bound confirmations where a different session or credential is required to confirm operations queued by an AI agent.
+
+## Spending Limits
+
+The [spending limits](README.md#spending-limits) catch mistakes. They are **not a wall around the agent**:
+
+- An agent that can run commands or edit files on the same machine can change `~/.web3agent/policy.json`, and the change works within seconds. Limits that are set as environment variables win over that file and can't change while the server runs.
+- When nobody can work out the dollar value of a write or of a part of it, it isn't refused. It waits for confirmation with a note such as "value unknown", and the same agent can confirm it.
+- They cover what web3agent signs and sends itself. They don't cover prepared operations that another wallet signs, or payments that your own code makes with `web3agent/x402`.
+
+Keep only what you can afford to lose in a wallet that an agent uses.
 
 ## Audit Log
 

@@ -5,16 +5,21 @@ const mocks = vi.hoisted(() => ({
   createWalletClientForChain: vi.fn(),
   executeRoute: vi.fn(),
   getActiveAccount: vi.fn(),
+  getChains: vi.fn(),
   getWalletState: vi.fn(),
   sendTransaction: vi.fn(),
+  setChains: vi.fn(),
   waitForTransactionReceipt: vi.fn(),
 }));
 
 vi.mock("@lifi/sdk", () => ({
+  ChainType: {},
+  config: { setChains: mocks.setChains },
   createConfig: vi.fn(),
   convertQuoteToRoute: vi.fn(),
   EVM: vi.fn().mockReturnValue({}),
   executeRoute: mocks.executeRoute,
+  getChains: mocks.getChains,
   getQuote: vi.fn(),
 }));
 vi.mock("../../src/operations/chain-access.js", () => ({
@@ -182,8 +187,41 @@ describe("confirmed LI.FI route execution", () => {
       message: "LI.FI route executed successfully",
       status: "completed",
     });
-    expect(mocks.executeRoute).toHaveBeenCalledWith(route, expect.any(Object));
+    // With signatures on, the SDK would approve Permit2 without a limit
+    expect(mocks.executeRoute).toHaveBeenCalledWith(
+      route,
+      expect.objectContaining({ disableMessageSigning: true })
+    );
     expect(mocks.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it("loads LI.FI's chain list before a cross-chain route, and stops when that fails", async () => {
+    vi.resetModules();
+    const { executeLifiRoute: execute } = await import("../../src/lifi/route-execution.js");
+    const { convertQuoteToRoute, getQuote } = await import("@lifi/sdk");
+    const route = getConfirmedRoute();
+    const chains = [{ id: 1 }, { id: 8453 }];
+    const request = {
+      account: account.address,
+      fromAmount: "1000000",
+      fromChainId: 1,
+      fromToken: token,
+      toChainId: 8453,
+      toToken: "0x2222222222222222222222222222222222222222",
+    } as const;
+    mocks.getChains.mockRejectedValueOnce(new Error("LI.FI is down")).mockResolvedValueOnce(chains);
+
+    await expect(execute(request)).rejects.toThrow("LI.FI is down");
+    expect(getQuote).not.toHaveBeenCalled();
+    expect(mocks.executeRoute).not.toHaveBeenCalled();
+
+    vi.mocked(getQuote).mockResolvedValueOnce(route.steps[0]);
+    vi.mocked(convertQuoteToRoute).mockReturnValueOnce(route);
+    await execute(request);
+    expect(mocks.setChains).toHaveBeenCalledWith(chains);
+    expect(mocks.executeRoute.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.setChains.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
   });
 
   it("rejects a wallet switch after route preparation before LI.FI SDK execution", async () => {

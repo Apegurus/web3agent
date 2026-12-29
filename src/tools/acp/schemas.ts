@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chainIdOptionalSchema } from "../../api/schemas/common.js";
+import { chainIdOptionalSchema, tokenUnits } from "../../api/schemas/common.js";
 
 export const erc8183CreateJobSchema = z.object({
   provider: z.string().describe("Provider wallet address"),
@@ -12,13 +12,15 @@ export const erc8183CreateJobSchema = z.object({
 
 export const erc8183SetBudgetSchema = z.object({
   jobId: z.number().describe("Job ID"),
-  amount: z.string().describe("Budget amount in token smallest units"),
+  amount: tokenUnits("amount").describe("Budget amount in token smallest units"),
   chainId: chainIdOptionalSchema,
 });
 
 export const erc8183FundJobSchema = z.object({
   jobId: z.number().describe("Job ID"),
-  expectedBudget: z.string().describe("Expected budget amount in token smallest units"),
+  expectedBudget: tokenUnits("expectedBudget").describe(
+    "Expected budget amount in token smallest units"
+  ),
   chainId: chainIdOptionalSchema,
 });
 

@@ -8,9 +8,12 @@ import {
   erc20ApproveAbi,
   getAcpRouterAddress,
   getPaymentTokenAddress,
+  readAcpJob,
   resolvePendingMemo,
 } from "../../acp/virtuals-contract.js";
 import { getTransportForChain } from "../../config/wallet-factory.js";
+import { getPublicClientCached } from "../../evm/services.js";
+import { NO_SPEND, UNKNOWN_SPEND, tokenSpend } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
@@ -65,13 +68,7 @@ async function acpGetJob(params: Record<string, unknown>): Promise<CallToolResul
   try {
     const publicClient = createPublicClient({ chain, transport: getTransportForChain(chainId) });
 
-    const jobResult = await publicClient.readContract({
-      address: acpAddress,
-      abi: acpRouterV2Abi,
-      functionName: "jobs",
-      args: [BigInt(v.data.jobId)],
-    });
-    const [
+    const {
       id,
       client,
       provider,
@@ -82,18 +79,7 @@ async function acpGetJob(params: Record<string, unknown>): Promise<CallToolResul
       evaluatorCount,
       paymentToken,
       evaluator,
-    ] = jobResult as [
-      bigint,
-      string,
-      string,
-      bigint,
-      bigint,
-      number,
-      bigint,
-      bigint,
-      string,
-      string,
-    ];
+    } = await readAcpJob(publicClient, acpAddress, v.data.jobId);
 
     const limit = BigInt(v.data.memoLimit ?? 100);
     type V2MemoTuple = {
@@ -162,8 +148,9 @@ async function acpCreateJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "acp_create_job",
     description: `Create ACP job on Virtuals: provider=${v.data.provider}, expires in ${v.data.expiryDuration}s`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeCreateJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -234,8 +221,9 @@ async function acpSetBudget(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "acp_set_budget",
     description: `Set Virtuals ACP job #${v.data.jobId} budget to ${v.data.amount}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeSetBudget,
+    spend: NO_SPEND,
   });
 }
 
@@ -293,12 +281,23 @@ async function acpFundJob(params: Record<string, unknown>): Promise<CallToolResu
   const chainErr = checkChainSupport(chainId);
   if (chainErr) return chainErr;
 
-  return executeWrite({
-    toolName: "acp_fund_job",
-    description: `Fund Virtuals ACP job #${v.data.jobId} with ${v.data.amount}. This may execute approve + createPayableMemo transactions.`,
-    params: v.data as unknown as Record<string, unknown>,
-    executor: executeFundJob,
-  });
+  try {
+    const acpAddress = getAcpRouterAddress(chainId) as Hex;
+    const { paymentToken } = await readAcpJob(
+      getPublicClientCached(chainId),
+      acpAddress,
+      v.data.jobId
+    );
+    return await executeWrite({
+      toolName: "acp_fund_job",
+      description: `Fund Virtuals ACP job #${v.data.jobId} with ${v.data.amount}. This may execute approve + createPayableMemo transactions.`,
+      params: { ...v.data, chainId, paymentToken },
+      executor: executeFundJob,
+      spend: tokenSpend(chainId, paymentToken, v.data.amount),
+    });
+  } catch (e: unknown) {
+    return formatToolError("ACP_FUND_ERROR", e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function executeFundJob(params: Record<string, unknown>): Promise<CallToolResult> {
@@ -309,11 +308,13 @@ async function executeFundJob(params: Record<string, unknown>): Promise<CallTool
     const {
       jobId,
       amount: rawAmount,
+      paymentToken,
       expiredAt: rawExpiredAt,
       chainId: rawChainId,
     } = params as {
       jobId: number;
       amount: string;
+      paymentToken: Hex;
       expiredAt?: number;
       chainId?: number;
     };
@@ -326,27 +327,8 @@ async function executeFundJob(params: Record<string, unknown>): Promise<CallTool
     const { chain, account, walletClient, publicClient } = ctx;
     const amount = BigInt(rawAmount);
 
-    const jobResult = await publicClient.readContract({
-      address: acpAddress,
-      abi: acpRouterV2Abi,
-      functionName: "jobs",
-      args: [BigInt(jobId)],
-    });
-    const [, , providerAddr, jobExpiredAt, , , , , paymentTokenAddr] = jobResult as [
-      bigint,
-      string,
-      string,
-      bigint,
-      bigint,
-      number,
-      bigint,
-      bigint,
-      string,
-      string,
-    ];
-
-    const paymentToken = paymentTokenAddr as Hex;
-    const memoExpiredAt = rawExpiredAt ? BigInt(rawExpiredAt) : jobExpiredAt;
+    const job = await readAcpJob(publicClient, acpAddress, jobId);
+    const memoExpiredAt = rawExpiredAt ? BigInt(rawExpiredAt) : job.expiredAt;
 
     const allowance = await publicClient.readContract({
       address: paymentToken,
@@ -380,7 +362,7 @@ async function executeFundJob(params: Record<string, unknown>): Promise<CallTool
         "Funding job",
         paymentToken,
         amount,
-        providerAddr as Hex,
+        job.provider,
         0n,
         0,
         AcpMemoType.PAYABLE_TRANSFER_ESCROW,
@@ -410,8 +392,9 @@ async function acpSubmitJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "acp_submit_job",
     description: `Submit deliverable for Virtuals ACP job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeSubmitJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -464,8 +447,10 @@ async function acpCompleteJob(params: Record<string, unknown>): Promise<CallTool
   return executeWrite({
     toolName: "acp_complete_job",
     description: `Approve pending memo and complete Virtuals ACP job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeCompleteJob,
+    // The pending memo can be a payment request, and approving it pays.
+    spend: UNKNOWN_SPEND,
   });
 }
 
@@ -531,8 +516,9 @@ async function acpRejectJob(params: Record<string, unknown>): Promise<CallToolRe
   return executeWrite({
     toolName: "acp_reject_job",
     description: `Reject pending memo for Virtuals ACP job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeRejectJob,
+    spend: NO_SPEND,
   });
 }
 
@@ -598,8 +584,9 @@ async function acpClaimRefund(params: Record<string, unknown>): Promise<CallTool
   return executeWrite({
     toolName: "acp_claim_refund",
     description: `Claim budget from Virtuals ACP job #${v.data.jobId}`,
-    params: v.data as unknown as Record<string, unknown>,
+    params: { ...v.data, chainId },
     executor: executeClaimRefund,
+    spend: NO_SPEND,
   });
 }
 
@@ -645,6 +632,7 @@ export function getAcpToolDefinitions(): ToolDefinition[] {
         "Create a job on the Virtuals ACPRouter (Base). Specify provider, evaluator, description, and expiry.",
       inputSchema: zodToJsonSchema(acpVCreateJobSchema) as Record<string, unknown>,
       handler: acpCreateJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {
@@ -674,6 +662,7 @@ export function getAcpToolDefinitions(): ToolDefinition[] {
         "Submit a deliverable memo on the Virtuals ACPRouter and advance the job to evaluation phase.",
       inputSchema: zodToJsonSchema(acpVSubmitJobSchema) as Record<string, unknown>,
       handler: acpSubmitJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {
@@ -693,6 +682,7 @@ export function getAcpToolDefinitions(): ToolDefinition[] {
         "Reject a job on the Virtuals ACPRouter by auto-resolving the pending memo and signing rejection.",
       inputSchema: zodToJsonSchema(acpVRejectJobSchema) as Record<string, unknown>,
       handler: acpRejectJob,
+      riskLevel: "destructive",
       annotations: { destructiveHint: true, openWorldHint: true },
     },
     {

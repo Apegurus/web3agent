@@ -21,6 +21,8 @@ vi.mock("../../src/wallet/persistence.js", () => ({
   hasPersistedWalletKey: () => mockHasPersistedWalletKey(),
 }));
 
+vi.mock("../../src/config/env.js", () => ({ getConfig: () => ({ chainId: 1 }) }));
+
 vi.mock("../../src/wallet/agent-visible-secrets.js", () => ({
   getAgentVisibleSecretsDisabledMessage: () => "agent-visible secrets disabled",
   isAgentVisibleSecretsEnabled: () => true,

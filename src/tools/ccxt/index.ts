@@ -20,16 +20,19 @@ import {
 } from "../../ccxt/capabilities.js";
 import { classifyCcxtWriteRisk, isHighRiskCcxtMethod } from "../../ccxt/classification.js";
 import {
+  assertAllowedMethod,
+  buildMethodArgs,
   invokeCcxtPrivateRead,
   invokeCcxtPrivateWrite,
   invokeCcxtPublicCall,
 } from "../../ccxt/invoke.js";
 import { getCcxtRuntimeState } from "../../ccxt/runtime-state.js";
-import { extractEstimatedUsd } from "../../policy/extract-usd.js";
+import { getCcxtSpend } from "../../ccxt/spend.js";
 import { formatToolErrorFromUnknown, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
 import { isPlainObject } from "../../utils/type-guards.js";
 import { validateInput } from "../../utils/validation.js";
+import { executeWrite, showInApproval } from "../../utils/write.js";
 import { confirmationQueue, registerExecutor } from "../../wallet/confirmation.js";
 import type { ToolDefinition } from "../register.js";
 import { createToolHandler } from "../shared/handler-factory.js";
@@ -255,43 +258,29 @@ async function executeCcxtPrivateWrite(params: Record<string, unknown>): Promise
   }
 }
 
-/**
- * CCXT private writes use exchange API keys, not an on-chain wallet —
- * so we call confirmationQueue.enqueue() directly rather than going
- * through executeWrite(), which gates on walletState.mode === "read-only".
- * The wallet read-only guard is irrelevant for off-chain exchange operations.
- */
 async function handleCcxtPrivateWrite(params: Record<string, unknown>): Promise<CallToolResult> {
   const validation = validateInput(ccxtPrivateWriteSchema, params);
   if (!validation.success) return validation.error;
+  const input = validation.data as CcxtPrivateWriteInput;
+  const { account, method } = input;
 
-  const writeData = validation.data as CcxtPrivateWriteInput;
-  const blocked = checkHighRiskGuards(writeData.method);
-  if (blocked) return blocked;
+  try {
+    assertAllowedMethod("ccxt_private_write", method);
+    const blocked = checkHighRiskGuards(method);
+    if (blocked) return blocked;
 
-  const estimatedUsd = await extractEstimatedUsd(writeData as unknown as Record<string, unknown>);
-
-  const policyParams = {
-    method: writeData.method,
-    account: writeData.account,
-    args: writeData.args,
-    ...(estimatedUsd !== null && estimatedUsd > 0 ? { estimatedUsd } : {}),
-  };
-
-  const { queued, id, summary } = confirmationQueue.enqueue(
-    "ccxt_private_write",
-    `CCXT ${writeData.method} on account ${writeData.account}`,
-    policyParams as unknown as Record<string, unknown>,
-    executeCcxtPrivateWrite,
-    undefined,
-    classifyCcxtWriteRisk(writeData.method)
-  );
-
-  if (queued) {
-    return formatToolResponse({ status: "pending_confirmation", id, summary });
+    return await executeWrite({
+      toolName: "ccxt_private_write",
+      description: `CCXT ${method} on account ${account} with ${showInApproval(buildMethodArgs(method, input.args, input.params))}`,
+      params: { ...input },
+      executor: executeCcxtPrivateWrite,
+      spend: await getCcxtSpend(input, getCcxtRuntimeState().factory),
+      // It uses the exchange's API keys
+      usesWallet: false,
+    });
+  } catch (error: unknown) {
+    return formatToolErrorFromUnknown("CCXT_PRIVATE_WRITE_ERROR", error);
   }
-
-  return executeCcxtPrivateWrite(writeData as unknown as Record<string, unknown>);
 }
 
 export function getCcxtToolDefinitions(): ToolDefinition[] {
@@ -373,7 +362,8 @@ export function getCcxtToolDefinitions(): ToolDefinition[] {
       category: "orders",
       description:
         "Invoke an authenticated mutating CCXT method using a configured named account. " +
-        "This covers order placement, cancellation, leverage, transfers, withdrawals, and private implicit write endpoints.",
+        "This covers order placement, cancellation, leverage, transfers, withdrawals, and private implicit write endpoints. " +
+        "A market buy has no upper price, so it is refused while confirmations are off. Use a limit order then.",
       inputSchema: zodToJsonSchema(ccxtPrivateWriteSchema) as Record<string, unknown>,
       handler: handleCcxtPrivateWrite,
       riskLevel: (args: Record<string, unknown>) => {
@@ -389,5 +379,7 @@ export function getCcxtToolDefinitions(): ToolDefinition[] {
 }
 
 export function registerCcxtExecutors(): void {
-  registerExecutor("ccxt_private_write", executeCcxtPrivateWrite);
+  registerExecutor("ccxt_private_write", executeCcxtPrivateWrite, (params) =>
+    getCcxtSpend(params as CcxtPrivateWriteInput, getCcxtRuntimeState().factory)
+  );
 }

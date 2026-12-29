@@ -693,6 +693,11 @@ export const pendingConfirmationResultSchema = z.object({
   status: z.literal("pending_confirmation").describe("Operation is pending user confirmation"),
   id: z.string().describe("Confirmation queue entry ID"),
   summary: z.string().describe("Human-readable summary of the pending operation"),
+  estimatedUsd: z
+    .number()
+    .nullable()
+    .optional()
+    .describe("Estimated dollar value. null when it is unknown, 0 when it only costs network fees"),
 });
 
 export const ccxtInvocationResultSchema = z.object({

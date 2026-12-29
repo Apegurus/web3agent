@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addressSchema, required, tokenAmountSchema } from "./common.js";
+import { addressSchema, required, tokenAmountSchema, tokenUnits } from "./common.js";
 
 const lifiBridgeFields = {
   fromChainId: z.number(required("fromChainId")).describe("Source chain ID"),
@@ -27,7 +27,9 @@ export const lifiExecuteBridgeSchema = lifiGetQuoteSchema;
 export const lifiPrepareBridgeIntentBaseSchema = tokenAmountSchema.extend({
   ...lifiBridgeFields,
   account: addressSchema.describe("Sender wallet address"),
-  approvalAmount: z.string().optional().describe("Optional override for the token approval amount"),
+  approvalAmount: tokenUnits("approvalAmount")
+    .optional()
+    .describe("Optional override for the token approval amount"),
 });
 
 export const lifiPrepareBridgeIntentSchema = lifiPrepareBridgeIntentBaseSchema.refine(
@@ -42,7 +44,9 @@ export const lifiPrepareSameChainSwapSchema = tokenAmountSchema.extend({
   fromChainId: z.literal(4663).describe("Robinhood source chain ID"),
   toChainId: z.literal(4663).describe("Robinhood destination chain ID"),
   account: addressSchema.describe("Sender wallet address"),
-  approvalAmount: z.string().optional().describe("Optional override for the token approval amount"),
+  approvalAmount: tokenUnits("approvalAmount")
+    .optional()
+    .describe("Optional override for the token approval amount"),
   slippagePct: z
     .number()
     .min(0)

@@ -46,7 +46,7 @@ export const myToolSchema = z.object({
 });
 ```
 
-Available bases: `chainIdOptionalSchema`, `tokenPairSchema` (fromToken + toToken), `tokenAmountSchema` (+ fromAmount), `tokenEstimateSchema` (+ decimals + USD values).
+Available bases: `chainIdOptionalSchema`, `tokenPairSchema` (fromToken + toToken), `tokenAmountSchema` (+ fromAmount), `tokenEstimateSchema` (+ decimals + USD values). For any other token amount, use `tokenUnits("field")`: it takes only whole numbers of the smallest unit. For an amount of the chain's own coin in ether units, use `coinAmount("field")`.
 
 ## Field Naming Convention
 
@@ -67,8 +67,8 @@ Never use `srcToken`, `dstToken`, `inAmount`, `fromTokenAddress`, `toTokenAddres
 3. Derive TypeScript types in `src/api/types.ts` via `z.infer<typeof schema>`
 4. Write handler — `createToolHandler` for read-only, manual pattern for write/complex
 5. Define tool in `src/tools/<group>/index.ts` with `zodToJsonSchema(schema)` for `inputSchema`
-6. Register executors if tool uses `executeWrite()`
-7. Add tests in `tests/` mirroring source path
+6. Register executors if tool uses `executeWrite()`, and set `riskLevel` on every tool that isn't read-only
+7. Add tests in `tests/` mirroring source path. A write also needs a row in `tests/tools/declared-spend.test.ts`
 
 **SDK layer (mandatory — downstream projects like Orbzy import from `"web3agent"`):**
 8. Add SDK function in the appropriate `src/api/` file — use `getRuntime()` + `invokeAndRequireData(runtime, toolName, params)` for tool-backed functions, or wrap `prepareOperation()` for intent flows
@@ -92,7 +92,24 @@ const myHandler = createToolHandler(
 
 ## Write Tools
 
-Use `executeWrite()` + `buildWriteContext()`:
+Use `executeWrite()` + `buildWriteContext()`. The handler resolves the chain, so the write runs on the chain that was approved, and declares what the write takes out of the wallet:
+
+```typescript
+return executeWrite({
+  toolName: "my_tool",
+  description: `Deposit into ${vault}`,
+  params: { ...v.data, chainId },
+  executor: myExecutor,
+  spend: tokenSpend(chainId, token, amount), // smallest units, zeroAddress for the chain's own coin
+});
+```
+
+- `tokenSpend()` — tokens leave the wallet, or someone gets an allowance for them
+- `{ kind: "tokens", chainId, amounts, partial: true }` — these tokens leave the wallet, and it can move more, but nobody can say how much
+- `NO_SPEND` — network fees at most
+- `UNKNOWN_SPEND` — it can move funds, but nobody can say how much. The approval then shows "value unknown", so use it instead of guessing
+
+When the amount follows a market, such as an exchange order, pass a function that reads it to `registerExecutor()`. It is then asked again on confirmation.
 
 ```typescript
 async function myExecutor(params: Record<string, unknown>): Promise<CallToolResult> {

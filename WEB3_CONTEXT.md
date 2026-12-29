@@ -210,7 +210,16 @@ The `evm_*` tools work on every EVM chain viem knows. Common chains:
 
 ## Confirmation Queue
 
-Write operations (swaps, bridges, transfers) are queued by default. Use `transaction_confirm(id)` to execute. Disable with `CONFIRM_WRITES=false`.
+Write operations (swaps, bridges, transfers) are queued by default. Show the user the `summary`, which has the amount and its dollar value, then use `transaction_confirm(id)` to execute. Disable with `CONFIRM_WRITES=false`.
+
+## Spending Limits
+
+Every write is checked against the user's spending limits when it is queued and again when it is confirmed. `policy_get` shows the limits and what is left.
+
+- `POLICY_DENIED` means that a limit is reached. Only the user can change the limits, with the `POLICY_*` variables or `npx web3agent policy set`. Tell them, and don't split the amount to get around a limit.
+- "value unknown" in a summary means that nobody could work out the dollar value, so the limits don't protect the user. Say so before you confirm. With confirmations off, such a write is refused.
+- "but it can take more" means a market buy on an exchange, which has no upper price. With confirmations off it is refused, so use a limit order.
+- `VALUE_UNAVAILABLE` on confirmation means that the price can't be looked up right now. The write keeps waiting, so try again in a minute.
 
 ## Environment Variables
 
@@ -223,6 +232,13 @@ Write operations (swaps, bridges, transfers) are queued by default. Use `transac
 | `WALLET_ADDRESS_INDEX`                  | 0                              | HD address index                                                                                                                                                                            |
 | `RPC_URL`                               | —                              | Custom RPC for default chain                                                                                                                                                                |
 | `CONFIRM_WRITES`                        | true                           | Require confirmation for writes                                                                                                                                                             |
+| `CONFIRM_TTL_MINUTES`                   | 30                             | Minutes until a queued write expires                                                                                                                                                        |
+| `POLICY_ENABLED`                        | true                           | Spending limits. `false` turns all of them off                                                                                                                                              |
+| `POLICY_MAX_SINGLE_TX_USD`              | 100                            | Most dollars one write may spend                                                                                                                                                            |
+| `POLICY_MAX_HOURLY_USD`                 | 500                            | Most dollars all writes together may spend in an hour                                                                                                                                       |
+| `POLICY_MAX_DAILY_USD`                  | 2000                           | Most dollars all writes together may spend in 24 hours                                                                                                                                      |
+| `POLICY_MIN_RESERVE_USD`                | 10                             | Dollars that must stay in the wallet in the chain's own coin                                                                                                                                |
+| `POLICY_MAX_X402_USD`                   | 5                              | Most dollars one x402 payment may spend                                                                                                                                                     |
 | `OWS_PASSPHRASE`                        | —                              | Strongly recommended for persisted server-side wallets. Enables the OWS encrypted wallet vault on macOS/Linux when configured and OWS is available; OWS requires at least 12 characters and 16+ mixed characters are recommended. Configure it in each app/service/process that runs web3agent. |
 | `OWS_FORCE_LEGACY`                      | —                              | Set `1` to force legacy filesystem-protected wallet storage instead of OWS                                                                                                                  |
 | `WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS` | —                              | Set `1` to allow MCP wallet tools to accept/return private keys or mnemonics visible to the agent                                                                                           |

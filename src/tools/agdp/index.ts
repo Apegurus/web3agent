@@ -6,6 +6,7 @@ import {
   getOfferingById,
   searchOfferings,
 } from "../../agdp/api.js";
+import { UNKNOWN_SPEND } from "../../policy/spend.js";
 import type { ToolCategory } from "../../runtime/types.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
@@ -126,8 +127,10 @@ async function agdpHireAgent(params: Record<string, unknown>): Promise<CallToolR
   return executeWrite({
     toolName: "agdp_hire_agent",
     description,
-    params: { ...v.data, _cachedAgent: cachedAgent } as unknown as Record<string, unknown>,
+    params: { ...v.data, _cachedAgent: cachedAgent },
     executor: executeHireAgent,
+    // The marketplace sets the final price
+    spend: UNKNOWN_SPEND,
   });
 }
 

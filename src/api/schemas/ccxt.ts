@@ -25,7 +25,7 @@ export const ccxtArgsSchema = z
   .array(z.unknown())
   .optional()
   .describe(
-    "Positional arguments for the target CCXT method, in the same order that CCXT expects them"
+    "Positional arguments for the target CCXT method, in the same order that CCXT expects them. null leaves one out"
   );
 
 export const ccxtParamsSchema = z

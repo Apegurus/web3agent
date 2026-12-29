@@ -2,9 +2,11 @@ import { type LiFiStep, getChains, getQuote } from "@lifi/sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { prepareBridgeIntent } from "../../api/intents.js";
 import { emptyInputSchema } from "../../api/schemas/common.js";
+import { getChainName } from "../../chains/registry.js";
 import { ensureLifiInitialized } from "../../lifi/config.js";
 import { executeLifiRoute } from "../../lifi/route-execution.js";
 import { assertAddress } from "../../operations/validation.js";
+import { tokenSpend } from "../../policy/spend.js";
 import type { ToolDefinition } from "../../tools/register.js";
 import { formatToolError, formatToolResponse } from "../../utils/errors.js";
 import { zodToJsonSchema } from "../../utils/json-schema.js";
@@ -79,7 +81,7 @@ async function lifiGetQuote(params: Record<string, unknown>): Promise<CallToolRe
 async function lifiExecuteBridge(params: Record<string, unknown>): Promise<CallToolResult> {
   const v = validateInput(lifiGetQuoteSchema, params);
   if (!v.success) return v.error;
-  const { fromChainId, toChainId, fromAmount } = v.data;
+  const { fromChainId, toChainId, fromToken, toToken, fromAmount } = v.data;
   const account = getWalletState().address;
   if (!account) {
     return formatToolError(
@@ -90,17 +92,18 @@ async function lifiExecuteBridge(params: Record<string, unknown>): Promise<CallT
 
   return executeWrite({
     toolName: "lifi_execute_bridge",
-    description: `Bridge ${fromAmount} from chain ${fromChainId} to chain ${toChainId}`,
+    description: `Bridge ${fromAmount} of ${fromToken} on ${getChainName(fromChainId)} → ${toToken} on ${getChainName(toChainId)}`,
     params: {
-      fromChainId: v.data.fromChainId,
-      toChainId: v.data.toChainId,
-      fromToken: v.data.fromToken,
-      toToken: v.data.toToken,
-      fromAmount: v.data.fromAmount,
+      fromChainId,
+      toChainId,
+      fromToken,
+      toToken,
+      fromAmount,
       ...(v.data.slippagePct === undefined ? {} : { slippagePct: v.data.slippagePct }),
       account,
     },
     executor: executeBridgeNow,
+    spend: tokenSpend(fromChainId, fromToken, fromAmount),
   });
 }
 
