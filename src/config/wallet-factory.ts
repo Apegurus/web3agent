@@ -12,34 +12,69 @@ const RELIABLE_FALLBACK_RPCS: Record<number, string> = {
 /** Shorter parts of an address, such as v2 or mainnet, are no keys, and errors need these words. */
 const SHORTEST_KEY = 8;
 
-function decode(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
+/** Percent codes stand for bytes, so texts are compared as bytes, with one character for each. */
+function toBytes(text: string): string {
+  return Buffer.from(text).toString("latin1");
 }
 
-/** Every piece of these texts that is as long as the shortest key. Longer keys consist of several. */
+function decode(bytes: string): string {
+  return bytes.replace(/%[\da-f]{2}/gi, (code) =>
+    String.fromCharCode(Number.parseInt(code.slice(1), 16))
+  );
+}
+
+/**
+ * Every piece of these texts that is as long as the shortest key. Longer keys consist of several.
+ * Servers repeat an address as it is or decoded, and with a plus or a space. In a decoded address,
+ * a percent sign can look like the start of a code.
+ */
 function getPieces(texts: string[]): Set<string> {
   const pieces = new Set<string>();
-  for (const text of texts) {
-    for (let end = SHORTEST_KEY; end <= text.length; end++) {
-      pieces.add(text.slice(end - SHORTEST_KEY, end));
+  const decoded = texts.map(decode);
+  for (const text of [...texts, ...decoded, ...decoded.map(decode)]) {
+    const bytes = text.replaceAll("+", " ");
+    for (let end = SHORTEST_KEY; end <= bytes.length; end++) {
+      pieces.add(bytes.slice(end - SHORTEST_KEY, end));
     }
   }
   return pieces;
 }
 
-function hidePieces(text: string, pieces: Set<string>): string {
-  let result = "";
-  let hiddenUntil = 0;
+/**
+ * Marks every byte that belongs to one of these pieces, in the text as it is or in the text that its
+ * codes stand for. Servers can encode any byte, also in an address that has codes already.
+ */
+function findPieces(bytes: string, pieces: Set<string>, decodings = 2): Uint8Array {
+  const isFound = new Uint8Array(bytes.length);
+  const text = bytes.replaceAll("+", " ");
   for (let start = 0; start < text.length; start++) {
     if (!pieces.has(text.slice(start, start + SHORTEST_KEY))) continue;
-    if (start >= hiddenUntil) result += `${text.slice(hiddenUntil, start)}***`;
-    hiddenUntil = start + SHORTEST_KEY;
+    isFound.fill(1, start, start + SHORTEST_KEY);
   }
-  return result + text.slice(hiddenUntil);
+
+  const decoded = decode(bytes);
+  if (decodings === 0 || decoded === bytes) return isFound;
+  let start = 0;
+  for (const isFoundDecoded of findPieces(decoded, pieces, decodings - 1)) {
+    const end = start + (/^%[\da-f]{2}/i.test(bytes.slice(start, start + 3)) ? 3 : 1);
+    if (isFoundDecoded) isFound.fill(1, start, end);
+    start = end;
+  }
+  return isFound;
+}
+
+/** Replaces these pieces in a text. The rest stays as the server wrote it. */
+function hidePieces(text: string, pieces: Set<string>): string {
+  const bytes = toBytes(text);
+  const isFound = findPieces(bytes, pieces);
+  let shown = "";
+  let end = 0;
+  for (let start = isFound.indexOf(1); start >= 0; start = isFound.indexOf(1, end)) {
+    shown += `${bytes.slice(end, start)}***`;
+    end = isFound.indexOf(0, start);
+    if (end < 0) end = bytes.length;
+  }
+  return shown ? Buffer.from(shown + bytes.slice(end), "latin1").toString() : text;
 }
 
 /**
@@ -83,12 +118,8 @@ function connectTo(address: string): HttpTransport {
   }
 
   const url = new URL(address);
-  const login = Buffer.from(`${decode(url.username)}:${decode(url.password)}`).toString("base64");
-  // The server can repeat the address as it is, with a plus as a space, or decoded
-  const texts = [login, url.username, url.password, `${url.pathname}${url.search}`];
-  texts.push(...texts.map((text) => text.replaceAll("+", " ")));
-  texts.push(...texts.map((text) => text.replace(/(%[\da-f]{2})+/gi, decode)));
-  const pieces = getPieces(texts);
+  const login = Buffer.from(decode(`${url.username}:${url.password}`), "latin1").toString("base64");
+  const pieces = getPieces([login, url.username, url.password, `${url.pathname}${url.search}`]);
   const hasLogin = Boolean(url.username || url.password);
   url.username = "";
   url.password = "";
