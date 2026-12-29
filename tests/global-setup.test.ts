@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { getBuildKey } from "./global-setup.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { getBuildKey, isBuilt, rememberBuild } from "./global-setup.js";
 
 const root = mkdtempSync(join(tmpdir(), "web3agent-build-key-"));
 const getKey = () => getBuildKey(root);
@@ -18,17 +18,20 @@ function write(file: string, content: string) {
   writeFileSync(join(root, file), content);
 }
 
+beforeAll(() => {
+  git("init", "--quiet");
+  write(".gitignore", "dist/\n");
+  write("src/index.ts", "1");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "first");
+});
+
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
 describe("getBuildKey", () => {
   it("changes with everything that a build can see, and with nothing else", () => {
-    git("init", "--quiet");
-    write(".gitignore", "dist/\n");
-    write("src/index.ts", "1");
-    git("add", ".");
-    git("commit", "--quiet", "-m", "first");
     const keys = [getKey()];
 
     write("src/index.ts", "2");
@@ -44,5 +47,29 @@ describe("getBuildKey", () => {
     write("dist/index.js", "built");
     write("tests/index.test.ts", "1");
     expect(getKey()).toBe(keys.at(-1));
+  });
+});
+
+describe("isBuilt", () => {
+  it("notices when the built files belong to other source files", () => {
+    const build = (code: string) => write("dist/index.js", code);
+    write("src/index.ts", "A");
+    expect(isBuilt(root)).toBe(false);
+    build("A");
+    rememberBuild(root);
+    expect(isBuilt(root)).toBe(true);
+
+    write("src/index.ts", "B");
+    expect(isBuilt(root)).toBe(false);
+    build("B");
+    rememberBuild(root);
+    write("src/index.ts", "A");
+    expect(isBuilt(root)).toBe(false);
+
+    // pnpm pack builds without telling us
+    build("A");
+    expect(isBuilt(root)).toBe(true);
+    rmSync(join(root, "dist"), { recursive: true });
+    expect(isBuilt(root)).toBe(false);
   });
 });
