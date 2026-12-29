@@ -204,7 +204,7 @@ describe("managed runtime", () => {
 
     await runtimeA.shutdown();
     await runtimeB.shutdown();
-  }, 15000);
+  });
 
   it("surfaces the restored queue count and tool metadata", async () => {
     registerToolMocks.ccxtTools = [

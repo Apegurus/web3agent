@@ -1,9 +1,9 @@
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withBuiltArtifacts } from "../global-setup.js";
-import { withPackLock } from "./pack-mutex.js";
+import { ensurePackedTarballs } from "./pack-fixture.js";
 
 const ROOT = process.cwd();
 const DIST_CLI = join(ROOT, "dist/cli.js");
@@ -109,13 +109,9 @@ describe("packaging tests", () => {
       expect(payload.hint).toContain("--run");
     }));
 
-  it("pnpm pack --json includes required files", () => {
-    const output = withPackLock(() =>
-      execSync("pnpm pack --json", {
-        encoding: "utf-8",
-        cwd: ROOT,
-      })
-    );
+  it("the packed package includes required files", () => {
+    const { rootTarball } = ensurePackedTarballs();
+    const output = execFileSync("tar", ["-tzf", rootTarball], { encoding: "utf-8" });
 
     expect(output).toContain("dist/cli.js");
     expect(output).toContain("dist/index.js");

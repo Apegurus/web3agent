@@ -58,6 +58,14 @@ function pushChange(
 
 // Best-effort preview path for RPCs that do not support debug_traceCall.
 export function decodeFallbackBalanceChanges(input: FallbackDecodeInput): FallbackChange[] {
+  const changes: FallbackChange[] = [];
+
+  // The transaction itself sends these coins, whatever it calls
+  pushChange(changes, NATIVE_ASSET_ADDRESS, "out", input.value);
+  if (normalizeAddress(input.to) === normalizeAddress(input.from)) {
+    pushChange(changes, NATIVE_ASSET_ADDRESS, "in", input.value);
+  }
+
   let decoded: { functionName: string; args: readonly unknown[] } | null = null;
 
   try {
@@ -70,14 +78,8 @@ export function decodeFallbackBalanceChanges(input: FallbackDecodeInput): Fallba
       args: result.args,
     };
   } catch {
-    // Unrecognized selector — no balance changes can be inferred.
-    return [];
-  }
-
-  const changes: FallbackChange[] = [];
-
-  if (input.value > 0n) {
-    pushChange(changes, NATIVE_ASSET_ADDRESS, "out", input.value);
+    // Unrecognized selector — no more balance changes can be inferred.
+    return changes;
   }
 
   switch (decoded.functionName) {

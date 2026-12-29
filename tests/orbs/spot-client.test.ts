@@ -117,7 +117,8 @@ describe("submitSpotOrder", () => {
 
     it("sends it only once when its deadline can't be read", async () => {
       expect((await submit(inSeconds(3_600), refuse(1))).tries).toBe(2);
-      for (const deadline of [undefined, "", "soon", "Infinity", "1e300", "0x7fffffff"]) {
+      const unreadable = [undefined, "", "soon", "Infinity", "1e300", "0x7fffffff"];
+      for (const deadline of [...unreadable, [inSeconds(3_600)]]) {
         expect((await submit(deadline, refuse(1))).tries, String(deadline)).toBe(1);
       }
     });

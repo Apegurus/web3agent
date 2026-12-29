@@ -5,6 +5,7 @@ import { assertHex } from "../../operations/validation.js";
 import type { UniswapV4PersistedWritePlan } from "../../tools/uniswap-v4/write-schemas.js";
 import type { OperationActionResult, PreparedTransactionAction } from "../types.js";
 import { getConfirmedReceipt } from "./shared.js";
+import { getMinedTransaction, toVerificationError } from "./transaction-verification.js";
 import { invalid } from "./uniswap-v4-facts.js";
 import { verifyNftSubmission } from "./uniswap-v4-nft-verification.js";
 import { assertPermit2PostTransactionState } from "./uniswap-v4-permit-poststate.js";
@@ -18,10 +19,11 @@ export async function verifyTransaction(
 ): Promise<TransactionReceipt> {
   const expected = expectedAction(plan, id);
   const receipt = await getConfirmedReceipt(expected, result);
-  const transaction = await createPublicClientForRuntimeChain(
-    plan.operation.chainId
-  ).getTransaction({
-    hash: assertHex(result.txHash, "actionResults.txHash"),
+  const transaction = await getMinedTransaction(
+    createPublicClientForRuntimeChain(plan.operation.chainId),
+    assertHex(result.txHash, "actionResults.txHash")
+  ).catch((error: unknown) => {
+    throw toVerificationError(id, result.txHash, error);
   });
   if (
     transaction.from.toLowerCase() !== plan.account.toLowerCase() ||

@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { zeroAddress } from "viem";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -200,11 +197,8 @@ const HARMLESS = ["transaction_confirm", "transaction_deny", "wallet_deactivate"
 
 describe("tools that write", () => {
   let runtime: Web3AgentRuntime;
-  let homeDir: string;
 
   beforeAll(async () => {
-    homeDir = mkdtempSync(join(tmpdir(), "web3agent-spend-home-"));
-    vi.stubEnv("HOME", homeDir);
     const { createRuntime } = await import("../../src/runtime/index.js");
     runtime = await createRuntime({
       env: {
@@ -213,7 +207,7 @@ describe("tools that write", () => {
         ACP_CONTRACT_ADDRESS: SOMEONE,
       },
     });
-  }, 60_000);
+  });
 
   beforeEach(() => {
     vi.mocked(executeWrite).mockClear();
@@ -221,8 +215,6 @@ describe("tools that write", () => {
 
   afterAll(async () => {
     await runtime.shutdown();
-    vi.unstubAllEnvs();
-    rmSync(homeDir, { recursive: true, force: true });
   });
 
   it.each(CASES)("%s says what it spends (case %#)", async (name, input, spend) => {

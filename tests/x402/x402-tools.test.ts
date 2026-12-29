@@ -228,6 +228,13 @@ describe("x402_fetch — confirmation gating", () => {
     });
   });
 
+  it("shows an amount that starts with zeros as a plain number", async () => {
+    const queued = await queuePayment([{ ...usdcOnBase, amount: "00010000" }]);
+
+    expect(queued?.description).toMatch(/^Pay 10000 units of /);
+    expect(queued?.params.approvedPayment).toEqual(approvedUsdc);
+  });
+
   it("says that the value of a token without a price is unknown", async () => {
     const asset = "0x1111111111111111111111111111111111111111";
 

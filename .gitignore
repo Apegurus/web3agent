@@ -21,3 +21,6 @@ docs/reviews/
 PR*-REVIEW.md
 ASSESSMENT.md
 *_SPEC.md
+
+# Temporary folders of the Uniswap tests
+.uniswap-v4-*/

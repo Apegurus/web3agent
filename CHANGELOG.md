@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0] - Unreleased
 
+Includes the changes of 0.6.3, which was never published to npm. The most important one: new installations start again.
+
 ### Added
 
 - Added verified Robinhood Chain support for Uniswap v4 reads, calculations, simulation, and staged lifecycle operations through both MCP tools and the root SDK.
@@ -30,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Classified the fully bundled Uniswap v4 SDK closure as build-only dependencies so clean npm consumers no longer install the Uniswap and Hardhat package trees.
 - **Breaking:** The exported schemas are now zod 4 schemas. Projects that combine them with their own schemas need zod 4. Validation messages use zod 4's wording.
 - The spending limits check every write, when it is queued and again when it is confirmed. Before, they missed exchange withdrawals and transfers.
-- A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because of the known issues in 0.6.3, you can turn them on again.
+- A write whose dollar value is unknown waits for approval instead of being refused. So does a market buy on an exchange, which can cost more than its current price. Both are still refused, with the reason `VALUE_UNKNOWN`, when confirmations are off. If you turned the limits off because they refused most writes, you can turn them on again.
 - Token approvals count as spent, and so do coins that a contract call sends along. Orders that run in parts count with their full amount. The reserve (`POLICY_MIN_RESERVE_USD`) protects only the chain's own coin.
 - Swaps, bridges, and orders that web3agent sends itself approve only the amount they need. Before, Orbs swaps and orders and LI.FI bridges approved an unlimited amount. Those approvals stay until you revoke them, for example with `evm_approve_token_spending` and the amount 0.
 - An Orbs swap or order that needs an approval first waits until the wallet's earlier transactions are in a block, so that it can't undo a revocation. After three and a half minutes it returns an error, and so does an order that ran out in the meantime.
@@ -49,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bound LI.FI same-chain fallback approvals and transactions to trusted LI.FI chain metadata, approved wallet, chain, token path, amount, and native value.
 - Authenticated staged resume states and independently verified confirmed transaction facts before advancing prepared operations.
 - `orbs_swap` signs only an Orbs swap in its known form, for the approved token and amount.
+- Errors no longer show the full address of a server from `RPC_URL` or `RPC_URL_<chain ID>`, which can contain a key. Before, agents could see it when a request failed.
 - Updated the dependencies until `pnpm audit --prod` reports no high or critical findings, including `@modelcontextprotocol/sdk` 1.32.3.
 
 ### Fixed
@@ -57,11 +60,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made final Uniswap v4 scope evidence reproducible from a clean checkout and retained local artifact auditing under `qa:uniswap-v4:evidence:artifacts`.
 - Restored live Base swap quotes by replacing the rejected default Orbs partner with the accepted `quickswap` integration.
 - `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost. The other CCXT tools also send them correctly when arguments are left out.
-- An exchange withdrawal keeps its network and memo. In installations since October 2026 they could get lost without an error, because `ccxt` expects them in another place since version 4.5.87. New installations now get exactly the `ccxt` version that web3agent is tested with.
+- An exchange withdrawal keeps its network and memo. With `ccxt` 4.5.87 or newer (October 2026) they could get lost without an error, because it expects them in another place. New installations now get exactly the `ccxt` version that web3agent is tested with.
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
 - An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
+- The wallet signs nothing more for a write ten minutes after its last check, except to restore an Orbs allowance that it had set to zero. Before, a write that a busy server or a sleeping computer held up could still go out hours later, even if it had been sent again in the meantime.
 - The server keeps running when LI.FI can't be reached. Before, the first LI.FI call returned an error and then the server stopped.
+- Chain IDs that viem defines more than once use the right network. Before, 999 was Zora's old test network instead of HyperEVM, and Base used the RPC server for preconfirmed blocks. `findChainByName` no longer finds the replaced names, such as Klaytn (now Kaia), Omni (now Nomina), or Hardhat (now Anvil).
+- `resumeOperation` reports `TRANSACTION_PENDING` for a transaction that isn't confirmed yet. Before, it reported `INVALID_PARAMS`, as for a wrong transaction.
+- `simulateTransaction` and `transaction_simulate` work when the server refuses traces, as on Base. Before, they returned an error.
+- Simulations always show the coins that the transaction itself sends. They count coins that a contract wallet receives only once, and leave out calls that failed.
 - The text that agents read, `WEB3_CONTEXT.md` and the server's instructions, named explorer tools that don't exist and told agents to activate a wallet with a private key, which is refused by default. Both are corrected.
 - The Mastra starter can simulate plain transfers, and all starters pass a type check.
 - `submitSignedSwap` accepts calls without `chainId` in its type, as it always did at runtime.
@@ -76,7 +84,7 @@ Not published to npm. Its changes ship with 0.7.0.
 
 ### Fixed
 
-- Pinned `@orbs-network/liquidity-hub-sdk` to `~1.0.97`. Upstream 1.1.0 (published 2026-09-08) removed `constructSDK` in a minor release, so the previous `^1.0.74` range made fresh installs of `web3agent` crash at startup with `does not provide an export named 'constructSDK'`. Lockfile-based installs were unaffected. Added a regression test that keeps the range on the 1.0.x line until the Liquidity Hub integration is migrated to the new `createClient` API.
+- Pinned `@orbs-network/liquidity-hub-sdk` to `~1.0.97`. Upstream 1.1.1 (published 2026-09-08) removed `constructSDK` in a patch release, so the previous `^1.0.74` range made fresh installs of `web3agent` crash at startup with `does not provide an export named 'constructSDK'`. Lockfile-based installs were unaffected. Added a regression test that keeps the range on the 1.0.x line until the Liquidity Hub integration is migrated to the new `createClient` API.
 - The Smithery bundle and its docs launch the version being released. A new test compares every copy of the version with `package.json`.
 
 ### Known issues

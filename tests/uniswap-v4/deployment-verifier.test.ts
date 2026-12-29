@@ -244,35 +244,31 @@ describe("Uniswap v4 deployment admission", () => {
 
   const liveAdmissionTest = liveAdmissionRpcUrl === undefined ? it.skip : it;
 
-  liveAdmissionTest(
-    "reproduces the official public-RPC admission record",
-    async () => {
-      // Given: the documented public endpoint and pinned official provenance
-      // When: the admission verifier is executed with its bounded default timeout
-      const traces: LiveRpcTraceEntry[] = [];
-      try {
-        const result = await verifyUniswapV4DeploymentAdmission({
-          fetcher: tracedFetcher(fetch, traces),
-          provenance: ROBINHOOD_UNISWAP_V4_PROVENANCE,
-          rpcUrl: liveAdmissionRpcUrl,
-        });
+  liveAdmissionTest("reproduces the official public-RPC admission record", async () => {
+    // Given: the documented public endpoint and pinned official provenance
+    // When: the admission verifier is executed with its bounded default timeout
+    const traces: LiveRpcTraceEntry[] = [];
+    try {
+      const result = await verifyUniswapV4DeploymentAdmission({
+        fetcher: tracedFetcher(fetch, traces),
+        provenance: ROBINHOOD_UNISWAP_V4_PROVENANCE,
+        rpcUrl: liveAdmissionRpcUrl,
+      });
 
-        // Then: the static registry can be independently reproduced
-        expect(result).toEqual({
-          block: ROBINHOOD_UNISWAP_V4_PROVENANCE.block,
-          deployment: DEPLOYMENT,
+      // Then: the static registry can be independently reproduced
+      expect(result).toEqual({
+        block: ROBINHOOD_UNISWAP_V4_PROVENANCE.block,
+        deployment: DEPLOYMENT,
+      });
+    } finally {
+      const tracePath = process.env.WEB3AGENT_LIVE_ADMISSION_TRACE_PATH;
+      if (tracePath !== undefined && liveAdmissionRpcUrl !== undefined) {
+        await writeLiveTrace({
+          endpoint: new URL(liveAdmissionRpcUrl).origin,
+          path: tracePath,
+          requests: traces,
         });
-      } finally {
-        const tracePath = process.env.WEB3AGENT_LIVE_ADMISSION_TRACE_PATH;
-        if (tracePath !== undefined && liveAdmissionRpcUrl !== undefined) {
-          await writeLiveTrace({
-            endpoint: new URL(liveAdmissionRpcUrl).origin,
-            path: tracePath,
-            requests: traces,
-          });
-        }
       }
-    },
-    30_000
-  );
+    }
+  });
 });

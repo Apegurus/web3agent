@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeConfig } from "../../src/types/config.js";
 
 vi.mock("../../src/ccxt/runtime-state.js", () => {
@@ -93,18 +90,7 @@ function parseToolText(result: {
   return JSON.parse(firstContent.text) as Record<string, unknown>;
 }
 
-const SLOW_INTEGRATION_TIMEOUT_MS = 15_000;
-
 describe("managed-runtime invokeTool — integration with the spending limits", () => {
-  let homeDir = "";
-  let originalHome: string | undefined;
-
-  beforeAll(() => {
-    homeDir = mkdtempSync(join(tmpdir(), "web3agent-it-home-"));
-    originalHome = process.env.HOME;
-    process.env.HOME = homeDir;
-  });
-
   afterEach(() => {
     vi.clearAllMocks();
   });
@@ -112,88 +98,74 @@ describe("managed-runtime invokeTool — integration with the spending limits", 
   afterAll(async () => {
     const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
     await confirmationQueue.flushPendingPersists();
-    process.env.HOME = originalHome;
-    rmSync(homeDir, { recursive: true, force: true });
   });
 
-  it(
-    "lets an exchange write that spends nothing reach the exchange",
-    async () => {
-      const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
-      const runtime = await createRuntime({
-        config: buildTestConfig({ confirmWrites: false }),
+  it("lets an exchange write that spends nothing reach the exchange", async () => {
+    const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
+    const runtime = await createRuntime({
+      config: buildTestConfig({ confirmWrites: false }),
+    });
+
+    try {
+      const result = await runtime.invokeTool("ccxt_private_write", {
+        account: "test-account",
+        method: "cancelOrder",
+        args: ["fake-id", "BTC/USDT"],
       });
 
-      try {
-        const result = await runtime.invokeTool("ccxt_private_write", {
-          account: "test-account",
-          method: "cancelOrder",
-          args: ["fake-id", "BTC/USDT"],
-        });
+      expect(result.structuredContent).toMatchObject({
+        error: {
+          code: "CCXT_PRIVATE_WRITE_ERROR",
+          message: expect.stringContaining("MOCK_EXCHANGE_NO_NETWORK: cancelOrder"),
+        },
+      });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 
-        expect(result.structuredContent).toMatchObject({
-          error: {
-            code: "CCXT_PRIVATE_WRITE_ERROR",
-            message: expect.stringContaining("MOCK_EXCHANGE_NO_NETWORK: cancelOrder"),
-          },
-        });
-      } finally {
-        await runtime.shutdown();
-      }
-    },
-    SLOW_INTEGRATION_TIMEOUT_MS
-  );
+  it("keeps an order of unknown value away from the exchange when approvals are off", async () => {
+    const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
+    const runtime = await createRuntime({
+      config: buildTestConfig({ confirmWrites: false }),
+    });
 
-  it(
-    "keeps an order of unknown value away from the exchange when approvals are off",
-    async () => {
-      const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
-      const runtime = await createRuntime({
-        config: buildTestConfig({ confirmWrites: false }),
+    try {
+      const result = await runtime.invokeTool("ccxt_private_write", {
+        account: "test-account",
+        method: "createOrder",
+        args: ["BTC/USDT", "market", "buy", 0.001],
       });
 
-      try {
-        const result = await runtime.invokeTool("ccxt_private_write", {
-          account: "test-account",
-          method: "createOrder",
-          args: ["BTC/USDT", "market", "buy", 0.001],
-        });
-
-        expect(result.structuredContent).toMatchObject({
-          error: { code: "POLICY_DENIED", details: { reasonCode: "VALUE_UNKNOWN" } },
-        });
-      } finally {
-        await runtime.shutdown();
-      }
-    },
-    SLOW_INTEGRATION_TIMEOUT_MS
-  );
-
-  it(
-    "doesn't send a write that is still being checked when approvals are turned off",
-    async () => {
-      const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
-      const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
-      const runtime = await createRuntime({
-        config: buildTestConfig({ confirmWrites: true }),
+      expect(result.structuredContent).toMatchObject({
+        error: { code: "POLICY_DENIED", details: { reasonCode: "VALUE_UNKNOWN" } },
       });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 
-      try {
-        const cancelling = runtime.invokeTool("ccxt_private_write", {
-          account: "test-account",
-          method: "cancelOrder",
-          args: ["fake-id", "BTC/USDT"],
-        });
-        confirmationQueue.enabled = false;
-        expect((await cancelling).structuredContent).toMatchObject({
-          error: { code: "APPROVALS_CHANGED" },
-        });
-      } finally {
-        await runtime.shutdown();
-      }
-    },
-    SLOW_INTEGRATION_TIMEOUT_MS
-  );
+  it("doesn't send a write that is still being checked when approvals are turned off", async () => {
+    const { createRuntime } = await import("../../src/runtime/managed-runtime.js");
+    const { confirmationQueue } = await import("../../src/wallet/confirmation.js");
+    const runtime = await createRuntime({
+      config: buildTestConfig({ confirmWrites: true }),
+    });
+
+    try {
+      const cancelling = runtime.invokeTool("ccxt_private_write", {
+        account: "test-account",
+        method: "cancelOrder",
+        args: ["fake-id", "BTC/USDT"],
+      });
+      confirmationQueue.enabled = false;
+      expect((await cancelling).structuredContent).toMatchObject({
+        error: { code: "APPROVALS_CHANGED" },
+      });
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 
   it("T1-integration: wallet_activate → transaction_confirm succeeds from read-only state (CONFIRM_WRITES=true)", async () => {
     vi.stubEnv("WEB3AGENT_ALLOW_AGENT_VISIBLE_SECRETS", "1");

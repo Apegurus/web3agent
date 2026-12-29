@@ -58,7 +58,7 @@ describe("wallet factory", () => {
 
     const client = createWalletClientForChain(account as never, 8453);
 
-    expect(http).toHaveBeenCalledWith("https://rpc.base.local");
+    expect(http).toHaveBeenCalledWith("https://rpc.base.local", expect.anything());
     const params = { account, chain, transport: expect.any(Function) };
     expect(createWalletClient).toHaveBeenCalledWith(params);
     expect(client).toEqual({ kind: "wallet-client", params });
@@ -112,7 +112,7 @@ describe("wallet factory", () => {
       chain: { id: 42161, name: "chain-42161" },
       transport: expect.any(Function),
     });
-    expect(http).toHaveBeenNthCalledWith(1, "https://rpc.base.local");
+    expect(http).toHaveBeenNthCalledWith(1, "https://rpc.base.local", expect.anything());
     expect(http).toHaveBeenNthCalledWith(2);
   });
 
@@ -139,7 +139,7 @@ describe("wallet factory", () => {
 
     createWalletClientForChain(account as never, 42161);
 
-    expect(http).toHaveBeenCalledWith("https://arb.custom-rpc.com");
+    expect(http).toHaveBeenCalledWith("https://arb.custom-rpc.com", expect.anything());
   });
 
   it("uses BSC fallback RPC when no override is set", () => {
@@ -163,7 +163,7 @@ describe("wallet factory", () => {
 
     createWalletClientForChain(account as never, 56);
 
-    expect(http).toHaveBeenCalledWith("https://bsc.my-rpc.com");
+    expect(http).toHaveBeenCalledWith("https://bsc.my-rpc.com", expect.anything());
   });
 });
 
@@ -181,13 +181,13 @@ describe("getTransportForChain", () => {
 
     getTransportForChain(137);
 
-    expect(http).toHaveBeenCalledWith("https://polygon.custom-rpc.com");
+    expect(http).toHaveBeenCalledWith("https://polygon.custom-rpc.com", expect.anything());
   });
 
   it("returns default RPC for the default chain", () => {
     getTransportForChain(8453);
 
-    expect(http).toHaveBeenCalledWith("https://rpc.base.local");
+    expect(http).toHaveBeenCalledWith("https://rpc.base.local", expect.anything());
   });
 
   it("returns BSC fallback for chain 56", () => {

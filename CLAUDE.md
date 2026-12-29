@@ -98,6 +98,7 @@ Never duplicate utility functions. Canonical locations:
 ## Testing
 
 - Vitest with `tests/` mirroring `src/` structure
+- Every test file has its own empty home and temp folder, except those that run pnpm or npm (`tests/setup.ts`)
 - Mock external dependencies (SDK calls, network, filesystem)
 - Test both success and error paths
 - All new modules must have corresponding test files

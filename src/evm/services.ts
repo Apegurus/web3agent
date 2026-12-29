@@ -10,7 +10,7 @@ import {
 } from "viem";
 export { parseEther } from "viem";
 import { normalize } from "viem/ens";
-import { getChainById, getRequiredChain, isSupported } from "../chains/registry.js";
+import { getChainById, getRequiredChain } from "../chains/registry.js";
 import { getConfig } from "../config/env.js";
 import { getTransportForChain } from "../config/wallet-factory.js";
 
@@ -340,4 +340,4 @@ export const ERC1155_ABI = [
   },
 ] as const;
 
-export { formatEther, formatUnits, isAddress, isSupported };
+export { formatEther, formatUnits, isAddress };
