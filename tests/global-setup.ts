@@ -1,49 +1,36 @@
-import { execFileSync, execSync } from "node:child_process";
-import { lstatSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { inject } from "vitest";
+import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { inject, isWatchMode } from "vitest";
 import { withPackLock } from "./e2e/pack-mutex.js";
 
 const ROOT = process.cwd();
 
-/** An edit that was undone counts too. A deleted file has the time of its folder. */
-function getLastChange(path: string): number {
-  return lstatSync(path, { throwIfNoEntry: false })?.ctimeMs ?? getLastChange(dirname(path));
+/** All test files of a run share these packages. In watch mode a run doesn't end, so each packs. */
+export const PACKS = join(inject("runFolder"), isWatchMode() ? `packs-${randomUUID()}` : "packs");
+
+/** Fills a folder once. It only exists when it is complete, so an error makes the next one retry. */
+export function fillOnce(folder: string, fill: (draft: string) => void): void {
+  if (existsSync(folder)) return;
+  const draft = mkdtempSync(`${folder}-draft-`);
+  fill(draft);
+  renameSync(draft, folder);
 }
 
-/** Lists everything outside of the tests that a build can see. */
-function listSourceFiles(root: string): string[] {
-  const options = ["--cached", "--others", "--exclude-standard", "-z", "--", ".", ":!tests"];
-  const files = execFileSync("git", ["ls-files", ...options], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: Number.POSITIVE_INFINITY,
-  });
-  return files.split("\0").filter(Boolean);
+function packBoth(folder: string): void {
+  for (const cwd of [ROOT, join(ROOT, "packages", "create-web3agent")]) {
+    execSync(`pnpm pack --pack-destination ${folder}`, { cwd, stdio: "inherit" });
+  }
 }
 
-/**
- * Does something once for all test files of a run, and again when a source file has changed since
- * it began. The next run starts from scratch.
- */
-export function doOnce(root: string, name: string, action: () => void): void {
-  const began = join(inject("runFolder"), `${name}.began`);
-  const done = join(inject("runFolder"), `${name}.done`);
-  const doneAt = lstatSync(done, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  if (listSourceFiles(root).every((file) => getLastChange(join(root, file)) < doneAt)) return;
-  writeFileSync(began, new Date().toISOString());
-  action();
-  renameSync(began, done);
-}
-
-// Both `pnpm build` and `pnpm pack` (whose prepack hook re-runs the build)
-// invoke tsup with `clean: true`, which deletes `dist/` before recompiling.
-// Two parallel callers — even one build + one pack — race on that directory
-// and produce ENOENT. The pack-mutex serializes both operations on the same
-// lock since they share the dist/ contention domain.
+// The prepack hook of `pnpm pack` builds the package. It invokes tsup with
+// `clean: true`, which deletes `dist/` before recompiling. Two parallel
+// callers would race on that directory and produce ENOENT, so everyone who
+// writes or reads `dist/` holds the pack-mutex. No test builds it otherwise.
 export function withBuiltArtifacts<T>(fn: () => T): T {
   return withPackLock(() => {
-    doOnce(ROOT, "build", () => execSync("pnpm build", { cwd: ROOT, stdio: "inherit" }));
+    fillOnce(PACKS, packBoth);
     return fn();
   });
 }
