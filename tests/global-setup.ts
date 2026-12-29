@@ -29,12 +29,14 @@ export function getBuildKey(root: string): string {
   return hash.digest("hex").slice(0, 16);
 }
 
-/** Changes with every file that a build writes. */
+/** Changes with the code that a build writes. The type files can differ from build to build. */
 function getOutputKey(root: string): string {
   const hash = createHash("sha256");
   for (const folder of [join(root, "dist"), join(root, "packages", "create-web3agent", "dist")]) {
     if (!existsSync(folder)) continue;
-    addFiles(hash, folder, readdirSync(folder, { recursive: true, encoding: "utf8" }));
+    const files = readdirSync(folder, { recursive: true, encoding: "utf8" });
+    const code = files.filter((file) => file.endsWith(".js"));
+    addFiles(hash, folder, code);
   }
   return hash.digest("hex");
 }
@@ -47,8 +49,11 @@ export function isBuilt(root: string): boolean {
   return existsSync(stampPath) && readFileSync(stampPath, "utf-8") === getOutputKey(root);
 }
 
-export function rememberBuild(root: string): void {
-  writeFileSync(getStampPath(root), getOutputKey(root), "utf-8");
+/** Builds, and remembers for which source files, unless one of them changed in the meantime. */
+export function recordBuild(root: string, build: () => void): void {
+  const stampPath = getStampPath(root);
+  build();
+  if (getStampPath(root) === stampPath) writeFileSync(stampPath, getOutputKey(root), "utf-8");
 }
 
 // Both `pnpm build` and `pnpm pack` (whose prepack hook re-runs the build)
@@ -58,11 +63,7 @@ export function rememberBuild(root: string): void {
 // lock since they share the dist/ contention domain.
 function ensureBuildLocked(): void {
   if (isBuilt(ROOT)) return;
-  execSync("pnpm build", {
-    cwd: ROOT,
-    stdio: "inherit",
-  });
-  rememberBuild(ROOT);
+  recordBuild(ROOT, () => execSync("pnpm build", { cwd: ROOT, stdio: "inherit" }));
 }
 
 export function ensureBuild(): void {

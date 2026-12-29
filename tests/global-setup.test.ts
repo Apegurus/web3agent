@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getBuildKey, isBuilt, rememberBuild } from "./global-setup.js";
+import { getBuildKey, isBuilt, recordBuild } from "./global-setup.js";
 
 const root = mkdtempSync(join(tmpdir(), "web3agent-build-key-"));
 const getKey = () => getBuildKey(root);
@@ -52,24 +52,34 @@ describe("getBuildKey", () => {
 
 describe("isBuilt", () => {
   it("notices when the built files belong to other source files", () => {
-    const build = (code: string) => write("dist/index.js", code);
+    const build = (code: string) => recordBuild(root, () => write("dist/index.js", code));
     write("src/index.ts", "A");
     expect(isBuilt(root)).toBe(false);
     build("A");
-    rememberBuild(root);
     expect(isBuilt(root)).toBe(true);
 
     write("src/index.ts", "B");
     expect(isBuilt(root)).toBe(false);
     build("B");
-    rememberBuild(root);
     write("src/index.ts", "A");
     expect(isBuilt(root)).toBe(false);
 
     // pnpm pack builds without telling us
-    build("A");
+    write("dist/index.js", "A");
+    write("dist/index.d.ts", "in another order");
     expect(isBuilt(root)).toBe(true);
     rmSync(join(root, "dist"), { recursive: true });
+    expect(isBuilt(root)).toBe(false);
+  });
+
+  it("doesn't trust a build when a source file changed in the meantime", () => {
+    write("src/index.ts", "A");
+    recordBuild(root, () => {
+      write("src/index.ts", "B");
+      write("dist/index.js", "a mix");
+    });
+    expect(isBuilt(root)).toBe(false);
+    write("src/index.ts", "A");
     expect(isBuilt(root)).toBe(false);
   });
 });
