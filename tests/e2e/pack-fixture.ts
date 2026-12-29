@@ -1,8 +1,8 @@
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureBuild, getBuildKey } from "../global-setup.js";
-import { getPackWorkDir, withPackLock } from "./pack-mutex.js";
+import { ensureBuild, fillOnce } from "../global-setup.js";
+import { withPackLock } from "./pack-mutex.js";
 
 const ROOT = process.cwd();
 
@@ -20,25 +20,20 @@ function readPackageJson(path: string): PackageJson {
 }
 
 export function ensurePackedTarballs(): PackedTarballs {
-  const rootPackage = readPackageJson(join(ROOT, "package.json"));
-  const createPackage = readPackageJson(join(ROOT, "packages", "create-web3agent", "package.json"));
-  const packRoot = join(getPackWorkDir(), `packs-${getBuildKey(ROOT)}`);
-  const rootTarball = join(packRoot, `web3agent-${rootPackage.version}.tgz`);
-  const createTarball = join(packRoot, `create-web3agent-${createPackage.version}.tgz`);
-
+  const createRoot = join(ROOT, "packages", "create-web3agent");
   ensureBuild();
-  withPackLock(() => {
-    mkdirSync(packRoot, { recursive: true });
-    if (!existsSync(rootTarball)) {
-      execSync(`pnpm pack --pack-destination ${packRoot}`, { cwd: ROOT, stdio: "inherit" });
-    }
-    if (!existsSync(createTarball)) {
-      execSync(`pnpm pack --pack-destination ${packRoot}`, {
-        cwd: join(ROOT, "packages", "create-web3agent"),
-        stdio: "inherit",
-      });
-    }
-  });
+  const packs = withPackLock(() =>
+    fillOnce(ROOT, "packs", (folder) => {
+      for (const cwd of [ROOT, createRoot]) {
+        execSync(`pnpm pack --pack-destination ${folder}`, { cwd, stdio: "inherit" });
+      }
+    })
+  );
+  const { version: rootVersion } = readPackageJson(join(ROOT, "package.json"));
+  const { version: createVersion } = readPackageJson(join(createRoot, "package.json"));
 
-  return { rootTarball, createTarball };
+  return {
+    rootTarball: join(packs, `web3agent-${rootVersion}.tgz`),
+    createTarball: join(packs, `create-web3agent-${createVersion}.tgz`),
+  };
 }

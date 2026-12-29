@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getBuildKey, isBuilt, recordBuild } from "./global-setup.js";
+import { fillOnce, getBuildKey, isBuilt, recordBuild } from "./global-setup.js";
 
 const root = mkdtempSync(join(tmpdir(), "web3agent-build-key-"));
 const getKey = () => getBuildKey(root);
@@ -81,5 +81,32 @@ describe("isBuilt", () => {
     expect(isBuilt(root)).toBe(false);
     write("src/index.ts", "A");
     expect(isBuilt(root)).toBe(false);
+  });
+});
+
+describe("fillOnce", () => {
+  /** Packs the source file, and maybe changes it on the way. */
+  function pack(changeTo?: string): string {
+    const folder = fillOnce(root, "packs", (draft) => {
+      if (changeTo) write("src/index.ts", changeTo);
+      writeFileSync(join(draft, "pack"), readFileSync(join(root, "src/index.ts")));
+    });
+    return readFileSync(join(folder, "pack"), "utf-8");
+  }
+
+  it("keeps the files of every state of the source files", () => {
+    write("src/index.ts", "C");
+    expect(pack()).toBe("C");
+    write("src/index.ts", "D");
+    expect(pack()).toBe("D");
+    write("src/index.ts", "C");
+    expect(pack("never packed")).toBe("C");
+  });
+
+  it("keeps nothing when a source file changed in the meantime", () => {
+    write("src/index.ts", "E");
+    expect(() => pack("F")).toThrow("Run the tests again");
+    write("src/index.ts", "E");
+    expect(pack()).toBe("E");
   });
 });

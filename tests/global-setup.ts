@@ -1,6 +1,15 @@
 import { execFileSync, execSync } from "node:child_process";
 import { type Hash, createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { getPackWorkDir, withPackLock } from "./e2e/pack-mutex.js";
 
@@ -54,6 +63,24 @@ export function recordBuild(root: string, build: () => void): void {
   const stampPath = getStampPath(root);
   build();
   if (getStampPath(root) === stampPath) writeFileSync(stampPath, getOutputKey(root), "utf-8");
+}
+
+/** Fills a folder once per state of the source files, unless one of them changed in the meantime. */
+export function fillOnce(root: string, name: string, fill: (folder: string) => void): string {
+  const key = getBuildKey(root);
+  const folder = join(getPackWorkDir(), `${name}-${key}`);
+  if (existsSync(folder)) return folder;
+  const draft = mkdtempSync(join(getPackWorkDir(), `${name}-draft-`));
+  try {
+    fill(draft);
+    if (getBuildKey(root) !== key) {
+      throw new Error("A source file changed in the meantime. Run the tests again.");
+    }
+    renameSync(draft, folder);
+  } finally {
+    rmSync(draft, { recursive: true, force: true });
+  }
+  return folder;
 }
 
 // Both `pnpm build` and `pnpm pack` (whose prepack hook re-runs the build)
