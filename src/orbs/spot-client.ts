@@ -36,8 +36,9 @@ export async function submitSpotOrder(params: SpotSubmitParams): Promise<SpotSub
   });
 
   // An order whose deadline can't be read is sent only once
-  const seconds = String(params.order.deadline);
-  const deadline = /^\d+$/.test(seconds) ? Number(seconds) * 1_000 : 0;
+  const seconds = params.order.deadline;
+  const isReadable = typeof seconds !== "object" && /^\d+$/.test(String(seconds));
+  const deadline = isReadable ? Number(seconds) * 1_000 : 0;
   const res = await resilientFetch(
     params.url,
     {
