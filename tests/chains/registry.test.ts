@@ -44,39 +44,33 @@ describe("chain registry", () => {
     expect(isSupported(2147483647)).toBe(false);
   });
 
-  it("uses the definition we chose for every chain ID that viem defines in different ways", () => {
-    const definitions = new Map<number, Set<string>>();
+  it("uses the definition we chose for every chain ID that viem defines more than once", () => {
+    const definitions = new Map<number, Set<Chain>>();
     for (const chain of Object.values(viemChains) as Chain[]) {
       if (typeof chain !== "object") continue;
-      const known = definitions.get(chain.id) ?? new Set();
-      definitions.set(chain.id, known.add(`${chain.name}, ${chain.rpcUrls.default.http[0]}`));
+      definitions.set(chain.id, (definitions.get(chain.id) ?? new Set()).add(chain));
     }
     const unclear = [...definitions].filter(([, known]) => known.size > 1).map(([id]) => id);
 
     // If this fails after an update of viem, choose a definition in src/chains/registry.ts.
-    expect(
-      Object.fromEntries(
-        unclear.map((id) => [
-          id,
-          [getChainById(id)?.name, getChainById(id)?.rpcUrls.default.http[0]],
-        ])
-      )
-    ).toEqual({
-      9: ["Quai Network Mainnet", "https://rpc.quai.network/cyprus1"],
-      166: ["Nomina", "https://mainnet.nomina.io"],
-      260: ["Guru Network Mainnet", "https://rpc-main.gurunetwork.ai"],
-      270: ["ZKsync CLI Local Node", "http://localhost:3050"],
-      463: ["Areum", "https://mainnet-rpc.areum.network"],
-      999: ["HyperEVM", "https://rpc.hyperliquid.xyz/evm"],
-      1001: ["Kairos Testnet", "https://public-en-kairos.node.kaia.io"],
-      1337: ["Localhost", "http://127.0.0.1:8545"],
-      8217: ["Kaia", "https://public-en.node.kaia.io"],
-      8453: ["Base", "https://mainnet.base.org"],
-      9496: ["Load Alphanet", "https://alphanet.load.network"],
-      31337: ["Anvil", "http://127.0.0.1:8545"],
-      84532: ["Base Sepolia", "https://sepolia.base.org"],
-      91342: ["GIWA Sepolia", "https://sepolia-rpc.giwa.io"],
-      200901: ["Bitlayer Mainnet", "https://rpc.bitlayer.org"],
+    expect(Object.fromEntries(unclear.map((id) => [id, getChainById(id)]))).toEqual({
+      9: viemChains.quai,
+      166: viemChains.nomina,
+      260: viemChains.guruNetwork,
+      270: viemChains.zksyncLocalNode,
+      463: viemChains.areum,
+      999: viemChains.hyperEvm,
+      1001: viemChains.kairos,
+      1337: viemChains.localhost,
+      8217: viemChains.kaia,
+      8453: viemChains.base,
+      9496: viemChains.loadAlphanet,
+      31337: viemChains.anvil,
+      59140: viemChains.lineaGoerli,
+      84532: viemChains.baseSepolia,
+      91342: viemChains.giwaSepolia,
+      200810: viemChains.bitlayerTestnet,
+      200901: viemChains.bitlayer,
     });
   });
 
