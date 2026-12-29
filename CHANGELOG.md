@@ -59,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost. The other CCXT tools also send them correctly when arguments are left out.
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
-- An Orbs swap or order that the Orbs server doesn't take at once is sent again for at most ten seconds, and an order never after its deadline. Before, it could still go out minutes or hours later.
+- An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
 - The server keeps running when LI.FI can't be reached. Before, the first LI.FI call returned an error and then the server stopped.
 - The text that agents read, `WEB3_CONTEXT.md` and the server's instructions, named explorer tools that don't exist and told agents to activate a wallet with a private key, which is refused by default. Both are corrected.
 - The Mastra starter can simulate plain transfers, and all starters pass a type check.

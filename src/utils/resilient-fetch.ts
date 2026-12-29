@@ -33,9 +33,6 @@ interface CircuitBreakerState {
   state: "closed" | "open" | "half-open";
 }
 
-/** How long to repeat an order or a swap. Later, somebody can already have placed it again. */
-export const SUBMISSION_RETRY_MS = 10_000;
-
 const MAX_CIRCUIT_BREAKERS = 100;
 const circuitBreakers = new Map<string, CircuitBreakerState>();
 

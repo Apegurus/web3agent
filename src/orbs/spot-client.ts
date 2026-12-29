@@ -1,5 +1,8 @@
-import { SUBMISSION_RETRY_MS, resilientFetch } from "../utils/resilient-fetch.js";
+import { resilientFetch } from "../utils/resilient-fetch.js";
 import { getSpotApiUrl } from "./spot-config.js";
+
+/** How long to repeat an order. Later, somebody can already have placed it again. */
+const RETRY_MS = 10_000;
 
 export interface SpotSubmitParams {
   url: string;
@@ -32,7 +35,9 @@ export async function submitSpotOrder(params: SpotSubmitParams): Promise<SpotSub
     status: "pending",
   });
 
-  const deadline = Number(params.order.deadline) * 1_000;
+  // An order whose deadline can't be read is sent only once
+  const seconds = String(params.order.deadline);
+  const deadline = /^\d+$/.test(seconds) ? Number(seconds) * 1_000 : 0;
   const res = await resilientFetch(
     params.url,
     {
@@ -42,7 +47,7 @@ export async function submitSpotOrder(params: SpotSubmitParams): Promise<SpotSub
     },
     {
       label: "spot-submit",
-      retry: { maxRetries: 1, until: Math.min(Date.now() + SUBMISSION_RETRY_MS, deadline) },
+      retry: { maxRetries: 1, until: Math.min(Date.now() + RETRY_MS, deadline) },
     }
   );
 

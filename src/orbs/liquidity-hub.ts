@@ -24,7 +24,7 @@ import { getChainById } from "../chains/registry.js";
 import { tryGetConfig } from "../config/env.js";
 import { createWalletClientForChain, getTransportForChain } from "../config/wallet-factory.js";
 import { assertAddress } from "../operations/validation.js";
-import { SUBMISSION_RETRY_MS, resilientFetch } from "../utils/resilient-fetch.js";
+import { resilientFetch } from "../utils/resilient-fetch.js";
 import { withTimeout } from "../utils/timeout.js";
 import { addAllowance } from "./allowance.js";
 
@@ -288,11 +288,7 @@ export async function submitSwap(params: {
         sessionId: quote.sessionId,
       }),
     },
-    {
-      label: "orbs",
-      retry: { maxRetries: 2, until: Date.now() + SUBMISSION_RETRY_MS },
-      timeoutMs: ORBS_REQUEST_TIMEOUT_MS,
-    }
+    { label: "orbs", retry: { maxRetries: 2 }, timeoutMs: ORBS_REQUEST_TIMEOUT_MS }
   );
 
   // biome-ignore lint/suspicious/noExplicitAny: Orbs API returns untyped JSON
