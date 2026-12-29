@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made final Uniswap v4 scope evidence reproducible from a clean checkout and retained local artifact auditing under `qa:uniswap-v4:evidence:artifacts`.
 - Restored live Base swap quotes by replacing the rejected default Orbs partner with the accepted `quickswap` integration.
 - `ccxt_private_write` sends the extra settings in `params`, such as `reduceOnly` or a stop price, after confirmation, and also when the price is left out. Before, they could be lost. The other CCXT tools also send them correctly when arguments are left out.
+- An exchange withdrawal keeps its network and memo. In installations since October 2026 they could get lost without an error, because `ccxt` expects them in another place since version 4.5.87. New installations now get exactly the `ccxt` version that web3agent is tested with.
 - A queued write runs on the chain it was requested for, even if the default chain changes before it is confirmed.
 - An Orbs swap or order goes on only when the chain shows its approval. Some tokens refuse one without an error, and then the order could not be filled.
 - An Orbs order that the Orbs server doesn't take at once is sent again for at most ten seconds, and never after its deadline. Before, it could still go out minutes or hours later.
