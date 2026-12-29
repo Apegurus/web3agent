@@ -265,7 +265,8 @@ jobs:
           EXPECTED_INTEGRITY: ${{ needs.package_npm.outputs.integrity }}
           RELEASE_VERSION: ${{ needs.package_npm.outputs.release_version }}
         run: |
-          for _ in {1..12}; do
+          # npm can take several minutes to show a new version
+          for _ in {1..90}; do
             published_version=$(npm view "web3agent@${DIST_TAG}" version --registry=https://registry.npmjs.org/ 2>/dev/null || true)
             if [ "$published_version" = "$RELEASE_VERSION" ]; then
               published_integrity=$(npm view "web3agent@${RELEASE_VERSION}" dist.integrity --registry=https://registry.npmjs.org/)
@@ -274,7 +275,7 @@ jobs:
               test -n "$provenance_url"
               exit 0
             fi
-            sleep 5
+            sleep 10
           done
           echo "Expected web3agent@${DIST_TAG} to resolve to ${RELEASE_VERSION}" >&2
           exit 1
