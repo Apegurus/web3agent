@@ -11,6 +11,7 @@ import {
   getPermit2Domain,
 } from "./lifi-facts.js";
 import { assertActionResultType } from "./shared.js";
+import { toVerificationError } from "./transaction-verification.js";
 
 export async function assertConfirmedLifiPermit2Transaction(
   actionResults: Record<string, OperationActionResult>,
@@ -21,14 +22,19 @@ export async function assertConfirmedLifiPermit2Transaction(
   if (!result) return undefined;
   const client = createPublicClientForRuntimeChain(finalAction.tx.chainId);
   const hash = assertHex(result.txHash, "actionResults.txHash");
-  const receipt = await client.getTransactionReceipt({ hash });
-  if (receipt.status !== "success") {
-    throw new Web3AgentError({
-      code: "INVALID_PARAMS",
-      message: `Action result ${finalAction.id} must reference a successful confirmed transaction`,
-    });
-  }
-  const transaction = await client.getTransaction({ hash });
+  const read = async () => {
+    const receipt = await client.getTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      throw new Web3AgentError({
+        code: "INVALID_PARAMS",
+        message: `Action result ${finalAction.id} must reference a successful confirmed transaction`,
+      });
+    }
+    return await client.getTransaction({ hash });
+  };
+  const transaction = await read().catch((error: unknown) => {
+    throw toVerificationError(finalAction, hash, error);
+  });
   if (
     transaction.to?.toLowerCase() !== finalization.permit2Proxy.toLowerCase() ||
     transaction.value !== BigInt(finalAction.tx.value ?? "0")

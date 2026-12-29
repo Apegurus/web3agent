@@ -15,6 +15,27 @@ function isUnconfirmed(error: unknown): boolean {
   );
 }
 
+/** The error for a transaction that should be confirmed but couldn't be checked. */
+export function toVerificationError(
+  action: PreparedTransactionAction,
+  txHash: string,
+  error: unknown
+): Web3AgentError {
+  if (error instanceof Web3AgentError) return error;
+  if (isUnconfirmed(error)) {
+    return new Web3AgentError({
+      code: "TRANSACTION_PENDING",
+      message: `The transaction of action ${action.id} (${txHash}) isn't confirmed yet. Don't send it again. Try again when it is confirmed.`,
+      cause: error,
+    });
+  }
+  return new Web3AgentError({
+    code: "INVALID_PARAMS",
+    message: `Failed to verify transaction result for action ${action.id}`,
+    cause: error,
+  });
+}
+
 export async function getConfirmedReceipt(
   action: PreparedTransactionAction,
   result: Extract<OperationActionResult, { type: "transaction" }>
@@ -58,18 +79,6 @@ export async function getConfirmedReceipt(
 
     return receipt;
   } catch (error: unknown) {
-    if (error instanceof Web3AgentError) throw error;
-    if (isUnconfirmed(error)) {
-      throw new Web3AgentError({
-        code: "TRANSACTION_PENDING",
-        message: `The transaction of action ${action.id} (${result.txHash}) isn't confirmed yet. Don't send it again. Try again when it is confirmed.`,
-        cause: error,
-      });
-    }
-    throw new Web3AgentError({
-      code: "INVALID_PARAMS",
-      message: `Failed to verify transaction result for action ${action.id}`,
-      cause: error,
-    });
+    throw toVerificationError(action, result.txHash, error);
   }
 }

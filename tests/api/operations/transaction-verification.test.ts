@@ -1,5 +1,6 @@
 import { createPublicClient, custom } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assertConfirmedLifiPermit2Transaction } from "../../../src/api/operations/lifi-permit2-receipt.js";
 import { getConfirmedReceipt } from "../../../src/api/operations/transaction-verification.js";
 import type { PreparedTransactionAction } from "../../../src/api/types.js";
 
@@ -23,9 +24,12 @@ const action: PreparedTransactionAction = {
 const RECEIPT = { status: "0x1", from: FROM, to: TO, transactionHash: TX_HASH, logs: [] };
 const TRANSACTION = { from: FROM, to: TO, hash: TX_HASH, input: "0x", value: "0x0" };
 
-function check() {
-  return getConfirmedReceipt(action, { status: "confirmed", txHash: TX_HASH, type: "transaction" });
-}
+const result = { status: "confirmed", txHash: TX_HASH, type: "transaction" } as const;
+
+const check = () => getConfirmedReceipt(action, result);
+/** Bridges with a Permit2 signature have their own check, because the wallet adds the signature. */
+const checkBridge = () =>
+  assertConfirmedLifiPermit2Transaction({ send: result }, action, { kind: "permit2" } as never);
 
 /** What the node says about the transaction. null means that it doesn't have it. */
 function answer(answers: { receipt: unknown; transaction?: unknown }) {
@@ -36,18 +40,39 @@ function answer(answers: { receipt: unknown; transaction?: unknown }) {
   });
 }
 
-describe("getConfirmedReceipt", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
+describe("getConfirmedReceipt", () => {
   it("returns the receipt of a confirmed transaction", async () => {
     answer({ receipt: RECEIPT, transaction: TRANSACTION });
     await expect(check()).resolves.toMatchObject({ status: "success", transactionHash: TX_HASH });
   });
 
   it.each([
-    ["has no receipt yet", { receipt: null }],
+    ["went somewhere else", { ...RECEIPT, to: FROM }, TRANSACTION, "target does not match"],
+    [
+      "sent something else",
+      RECEIPT,
+      { ...TRANSACTION, value: "0x1" },
+      "target, calldata, or value",
+    ],
+  ])("refuses a transaction that %s", async (_case, receipt, transaction, message) => {
+    answer({ receipt, transaction });
+    await expect(check()).rejects.toMatchObject({
+      code: "INVALID_PARAMS",
+      message: expect.stringContaining(message),
+    });
+  });
+});
+
+describe.each([
+  ["an action", check],
+  ["a bridge with a Permit2 signature", checkBridge],
+])("the check of %s", (_name, check) => {
+  it.each([
+    ["has no receipt yet", { receipt: null, transaction: TRANSACTION }],
     ["is not known to every node yet", { receipt: RECEIPT, transaction: null }],
   ])("says that a transaction is pending when it %s", async (_case, answers) => {
     answer(answers);
@@ -57,24 +82,18 @@ describe("getConfirmedReceipt", () => {
     });
   });
 
-  it.each([
-    ["failed", { receipt: { ...RECEIPT, status: "0x0" } }, "successful confirmed transaction"],
-    [
-      "did something else",
-      { receipt: RECEIPT, transaction: { ...TRANSACTION, value: "0x1" } },
-      "does not match the prepared sender, target, calldata, or value",
-    ],
-  ])("refuses a transaction that %s", async (_case, answers, message) => {
-    answer(answers);
+  it("refuses a transaction that failed", async () => {
+    answer({ receipt: { ...RECEIPT, status: "0x0" }, transaction: TRANSACTION });
     await expect(check()).rejects.toMatchObject({
       code: "INVALID_PARAMS",
-      message: expect.stringContaining(message),
+      message: "Action result send must reference a successful confirmed transaction",
     });
   });
 
   it("doesn't call a transaction pending when the node can't be reached", async () => {
     node.request.mockRejectedValue(new Error("connection lost"));
     await expect(check()).rejects.toMatchObject({
+      code: "INVALID_PARAMS",
       message: "Failed to verify transaction result for action send",
     });
   });
