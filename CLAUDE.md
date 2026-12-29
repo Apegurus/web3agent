@@ -9,7 +9,7 @@ pnpm run lint          # Biome check
 pnpm run lint:fix      # Biome auto-fix
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsup (ESM + DTS)
-pnpm test              # vitest run (580+ tests)
+pnpm test              # vitest run (2,200+ tests)
 pnpm test -- --run tests/path/file.test.ts  # single test file
 ```
 
@@ -49,7 +49,7 @@ This package serves **two audiences** and every feature must work for both:
 - Export the function, schemas, and types from `src/index.ts`
 - Verify with `pnpm run build` — the DTS output in `dist/index.d.ts` is the public API contract
 
-**Never remove a public export without checking downstream consumers.** Search the monorepo (`/Users/ignacioblitzer/Develop/defizoo/web3agent/`) for imports of any function you're removing.
+**Never remove a public export without checking downstream consumers.** Search this repo (`packages/`, `examples/`, `templates/`) and the projects that use web3agent for imports of any function you're removing.
 
 ## Tool Schemas
 
